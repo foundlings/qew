@@ -173,7 +173,9 @@ class ReusedSnapshotWalk(unittest.TestCase):
                 self.assertIs(ledger.snapshot(), reused)
                 fresh = ledger._build(False)
                 self.assertEqual((reused.items, reused.folds, reused.events), (fresh.items, fresh.folds, fresh.events))
-                self.assertEqual(reused.folds[one].state.value, "claimed")
+                state = reused.folds[one].state
+                assert state is not None
+                self.assertEqual(state.value, "claimed")
             finally:
                 ledger_store.journal_rollback(ledger_store.journal_take())
 

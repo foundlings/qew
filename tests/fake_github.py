@@ -26,6 +26,12 @@ API_PREFIX = "/api/v3"
 GRAPHQL_PATH = "/api/graphql"
 
 
+class _FakeServer(ThreadingHTTPServer):
+    """The HTTP server, carrying the fake it serves for."""
+
+    fake: FakeGitHub
+
+
 class FakeGitHub:
     def __init__(self, page_size: int = 100) -> None:
         self.page_size = page_size
@@ -68,8 +74,8 @@ class FakeGitHub:
         self.quota: dict[str, str] | None = None  # rate-limit headers sent with every answer (x-ratelimit-remaining, -reset)
         self.etags = True  # answer issue-list pages with an ETag and honor If-None-Match
         self.clock: Callable[[], datetime] = instants.now  # the forge's clock; walks move it to place edits in time
-        self.server = ThreadingHTTPServer(("127.0.0.1", 0), _Handler)
-        self.server.fake = self  # type: ignore[attr-defined]
+        self.server = _FakeServer(("127.0.0.1", 0), _Handler)
+        self.server.fake = self
         self.thread = threading.Thread(target=self.server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True)
 
     @property
@@ -315,8 +321,9 @@ class FakeGitHub:
             contexts.append({"__typename": "CheckRun", "status": run["status"].upper(),
                              "conclusion": None if run["conclusion"] is None else run["conclusion"].upper()})
         status = self.statuses.get(sha)
-        for _ in range(0 if status is None else status["total_count"]):
-            contexts.append({"__typename": "StatusContext", "state": status["state"].upper()})
+        if status is not None:
+            for _ in range(status["total_count"]):
+                contexts.append({"__typename": "StatusContext", "state": status["state"].upper()})
         state = "MERGED" if pull["merged"] else pull["state"].upper()
         mergeable = {True: "MERGEABLE", False: "CONFLICTING", None: "UNKNOWN"}[pull["mergeable"]]
         return {
@@ -352,7 +359,7 @@ class FakeGitHub:
         for alias, number in wanted:
             pull = self.pulls.get(int(number))
             issue = self.issues.get(int(number))
-            found[alias] = None if pull is None else {
+            found[alias] = None if pull is None or issue is None else {
                 "state": "MERGED" if pull["merged"] else pull["state"].upper(), "updatedAt": issue.get("updated_at", "2026-01-01T00:00:00Z")}
         return {"data": {"repository": found}}
 
@@ -643,7 +650,8 @@ class _Handler(BaseHTTPRequestHandler):
 
     @property
     def fake(self) -> FakeGitHub:
-        return self.server.fake  # type: ignore[attr-defined,no-any-return]
+        assert isinstance(self.server, _FakeServer)
+        return self.server.fake
 
     def do_GET(self) -> None:
         self._serve("GET")
@@ -677,7 +685,7 @@ class _Handler(BaseHTTPRequestHandler):
     def _serve_locked(self, method: str) -> None:
         length = int(self.headers.get("Content-Length") or 0)
         raw = self.rfile.read(length) if length else b""
-        body = json.loads(raw) if raw else None
+        body: Any = json.loads(raw) if raw else None
         url = urlsplit(self.path)
         self.fake.requests.append((method, self.path, body))
         self.fake.request_times.append(time.time())
@@ -732,7 +740,7 @@ class _Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(data)))
         if link:
             self.send_header("Link", link)
-        for name, value in {**(self.server.fake.quota or {}), **(headers or {})}.items():  # type: ignore[attr-defined]
+        for name, value in {**(self.fake.quota or {}), **(headers or {})}.items():
             self.send_header(name, value)
         self.end_headers()
         self.wfile.write(data)

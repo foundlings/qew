@@ -9,6 +9,7 @@ import json
 import os
 import stat
 import subprocess
+import sys
 import unittest
 
 from tests.ledger_harness import PROJECT_ROOT, QUOTE, World, git, jj
@@ -28,10 +29,10 @@ class VcsHookCase(unittest.TestCase):
         self.item = self.world.create("--title", "Work", "--quote", QUOTE)
         self.assertEqual(self.world.run("start", self.item).returncode, 0)
 
-    def cited_commit(self, item: str = None) -> str:
+    def cited_commit(self, item: str | None = None) -> str:
         return self.world.commit(f"work\n\nRefs: {item or self.item}")
 
-    def check(self, *arguments: str, stdin: str = None):
+    def check(self, *arguments: str, stdin: str | None = None) -> subprocess.CompletedProcess[str]:
         return self.world.run("hook", "vcs-check", *arguments, stdin=stdin)
 
 
@@ -103,7 +104,7 @@ class InstalledGitHookWalk(VcsHookCase):
         bin_dir = self.world.base / "bin"
         bin_dir.mkdir()
         wrapper = bin_dir / "qew"
-        wrapper.write_text(f"#!/bin/sh\nexec {os.sys.executable} -m qew \"$@\"\n")
+        wrapper.write_text(f"#!/bin/sh\nexec {sys.executable} -m qew \"$@\"\n")
         wrapper.chmod(0o755)
         self.env = {**os.environ, "PATH": f"{bin_dir}:{os.environ['PATH']}", "PYTHONPATH": str(PROJECT_ROOT / "src"),
                     "QEW_ACTOR": "tester", "GIT_AUTHOR_NAME": "T", "GIT_AUTHOR_EMAIL": "t@e.invalid",

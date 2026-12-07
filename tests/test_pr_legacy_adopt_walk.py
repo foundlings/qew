@@ -12,6 +12,7 @@ import unittest
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "src"))
 
 from qew.forge import PullRequestSpec
+from qew.mirror_types import MirrorRecord
 from tests.pr_harness import PrWorld
 
 
@@ -22,7 +23,7 @@ class LegacyAdoptWalk(unittest.TestCase):
         self.item = self.w.item("Remainder")
         self.legacy = self.w.forge.open_pull_request(PullRequestSpec("old-branch", "main", "Old draft", "pre-qew body", True, "someone")).number
 
-    def records(self) -> list[dict]:
+    def records(self) -> list[MirrorRecord]:
         return [m for m in self.w.ledger.load_mirrors(self.item) if m.get("kind") == "pr"]
 
     def test_an_unmarked_pull_request_is_refused_without_the_flag_and_adopted_with_it(self) -> None:

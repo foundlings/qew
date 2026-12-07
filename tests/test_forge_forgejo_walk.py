@@ -67,7 +67,9 @@ class ForgejoWalk(ForgejoBase):
         closed = self.backend.update_issue(created.number, spec(open=False, close_reason="not_planned"))
         self.assertFalse(closed.open)
         self.assertEqual(self.fake.issues[created.number]["state"], "closed")
-        self.assertIs(self.backend.find_issue(MARKER).open, False)
+        found = self.backend.find_issue(MARKER)
+        assert found is not None
+        self.assertIs(found.open, False)
         reopened = self.backend.update_issue(created.number, spec(open=True))
         self.assertTrue(reopened.open)
 

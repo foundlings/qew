@@ -5,6 +5,7 @@ chain, a cycle hidden in a large acyclic graph, and the no-index decision regres
 """
 
 import json
+import subprocess
 import time
 import unittest
 
@@ -22,12 +23,12 @@ class ScaleWalk(unittest.TestCase):
         self.world = World()
         self.addCleanup(self.world.close)
 
-    def timed(self, *arguments: str):
+    def timed(self, *arguments: str) -> tuple[subprocess.CompletedProcess[str], float]:
         start = time.monotonic()
         result = self.world.run(*arguments)
         return result, time.monotonic() - start
 
-    def assert_only_depth_findings(self, result) -> None:
+    def assert_only_depth_findings(self, result: subprocess.CompletedProcess[str]) -> None:
         """`check` may refuse a chain deeper than its depth limit, naming only that invariant (no crash, no cycle)."""
         self.assertIn(result.returncode, (0, 1))
         for line in result.stdout.splitlines():
@@ -35,7 +36,7 @@ class ScaleWalk(unittest.TestCase):
 
     def test_forty_diamond_layers_validate_without_enumerating_paths(self) -> None:
         """2^40 paths must not be walked: check, ready and blocked answer in seconds and report no cycle."""
-        specs = [{"ref": "l0a", "title": "top"}]
+        specs: list[dict[str, object]] = [{"ref": "l0a", "title": "top"}]
         previous = ["l0a"]
         for layer in range(1, 41):
             refs = [f"l{layer}a", f"l{layer}b"]
@@ -54,7 +55,7 @@ class ScaleWalk(unittest.TestCase):
 
     def test_a_three_thousand_long_chain_does_not_overflow_the_stack(self) -> None:
         """No recursion error in check, ready or blocked; check may only report the documented depth line."""
-        specs = [{"ref": "c0", "title": "c0"}]
+        specs: list[dict[str, object]] = [{"ref": "c0", "title": "c0"}]
         specs += [{"ref": f"c{n}", "title": f"c{n}", "needs": [f"@c{n - 1}"]} for n in range(1, 3000)]
         self.world.approve(*load(self.world, specs))
         for command in (("check",), ("ready",), ("blocked",)):

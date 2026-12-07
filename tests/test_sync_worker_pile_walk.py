@@ -9,7 +9,8 @@ import os
 import time
 import unittest
 
-from qew import filelock, syncworker
+from qew import filelock, ledger_config, syncworker
+from qew.ledger_config import Config
 from tests.ledger_harness import World
 
 
@@ -41,9 +42,7 @@ class SyncWorkerPileWalk(unittest.TestCase):
         with filelock.hold(self.cache / "sync.lock", verb="sync worker", wait_s=0):
             self.assertTrue(syncworker.worker_running(self.world_config()))
 
-    def world_config(self) -> object:
-        from qew import ledger_config
-
+    def world_config(self) -> Config:
         previous = os.getcwd()
         os.chdir(self.world.code)
         try:

@@ -36,7 +36,7 @@ def on_path(directory: Path) -> bool:
     return directory in entries
 
 
-def run(command: list) -> None:
+def run(command: list[str]) -> None:
     result = subprocess.run(command, check=False)
     if result.returncode != 0:
         raise SetupError(f"command failed: {' '.join(map(str, command))}", 3)

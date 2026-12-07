@@ -10,14 +10,15 @@ import os
 import sys
 import threading
 import time
-import types
 import unittest
+from pathlib import Path
 from unittest import mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "src"))
 
 from qew import cli, cmd_claim, filelock, ledger_config
-from qew.ledger_store import Ledger
+from qew.ledger_item import Item, Kind
+from qew.ledger_store import Ledger, Snapshot
 from tests.fake_github import TOKEN, FakeGitHub
 from tests.ledger_harness import QUOTE, World
 
@@ -45,9 +46,9 @@ class ReleaseCostWalk(unittest.TestCase):
         calls = [0]
         original = Ledger.snapshot
 
-        def counting(ledger: Ledger, *args: object, **kwargs: object):
+        def counting(ledger: Ledger, verify: bool = False, lazy: bool = True) -> Snapshot:
             calls[0] += 1
-            return original(ledger, *args, **kwargs)
+            return original(ledger, verify, lazy)
 
         previous = os.getcwd()
         os.chdir(self.world.code)
@@ -75,11 +76,15 @@ class DescendantsWalk(unittest.TestCase):
     def test_walking_a_wide_subtree_is_linear(self) -> None:
         """Prevents a quadratic walk: 20,000 descendants of one epic are found in a moment, each once, breadth first."""
         count = 20_000
-        items = {"ROOT": types.SimpleNamespace(id="ROOT", parent="")}
-        items.update({f"C{n}": types.SimpleNamespace(id=f"C{n}", parent="ROOT") for n in range(count)})
-        items.update({f"G{n}": types.SimpleNamespace(id=f"G{n}", parent=f"C{n}") for n in range(count)})
+        def item(item_id: str, parent: str) -> Item:
+            return Item(id=item_id, kind=Kind.TASK, title=item_id, created="", parent=parent)
+
+        items = {"ROOT": item("ROOT", "")}
+        items.update({f"C{n}": item(f"C{n}", "ROOT") for n in range(count)})
+        items.update({f"G{n}": item(f"G{n}", f"C{n}") for n in range(count)})
+        snapshot = Snapshot(ledger=Ledger(Path("ledger")), items=items, folds={}, events={})
         begun = time.monotonic()
-        found = cmd_claim._descendants(types.SimpleNamespace(items=items, edges=lambda: None), "ROOT")  # type: ignore[arg-type]
+        found = cmd_claim._descendants(snapshot, "ROOT")
         self.assertEqual(len(found), 2 * count)
         self.assertEqual(len(set(found)), 2 * count)
         self.assertEqual(found[:2], ["C0", "C1"])

@@ -53,17 +53,12 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--setup", action="store_true", help="only create or refresh the checker environment")
     parser.add_argument("--config", default=str(ROOT / "pyproject.toml"), help="ty and ruff configuration file")
-    parser.add_argument("paths", nargs="*", help="files or directories to check (default src/qew)")
+    parser.add_argument("paths", nargs="*", help="files or directories to check (default src/qew, scripts and tests for ty)")
     arguments = parser.parse_args()
     interpreter = ensure_environment()
     if arguments.setup:
         return 0
-    # The scripts are linted, never held to the strict check (a default run does not): a named script goes to ruff alone.
-    checked = [path for path in arguments.paths if not (ROOT / path).resolve().is_relative_to(ROOT / "scripts")]
-    if arguments.paths and not checked:
-        checker = subprocess.CompletedProcess([], 0)
-    else:
-        checker = subprocess.run([str(VENV / "bin" / "ty"), "check", "--error-on-warning", *checked], cwd=ROOT, check=False)
+    checker = subprocess.run([str(VENV / "bin" / "ty"), "check", "--error-on-warning", *arguments.paths], cwd=ROOT, check=False)
     ruff_paths = arguments.paths or ["src/qew", "scripts"]
     ruff = subprocess.run([str(VENV / "bin" / "ruff"), "check", "--config", arguments.config, "--no-cache", *ruff_paths], cwd=ROOT, check=False)
     return 1 if checker.returncode or ruff.returncode else 0

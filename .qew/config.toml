@@ -1,5 +1,5 @@
 [qew]
-minimum_version = "7.2.12"
+minimum_version = "7.2.13"
 
 [ledger]
 path = "../qew-ledger"

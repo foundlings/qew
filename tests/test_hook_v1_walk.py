@@ -14,11 +14,14 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from typing import Any
 
 from tests.ledger_harness import PROJECT_ROOT, QUOTE, World
 
 
-def feed(world: World, event: str, agent: str, command: str = None, raw: str = None, **extra):
+def feed(
+    world: World, event: str, agent: str, command: str | None = None, raw: str | None = None, **extra: object
+) -> subprocess.CompletedProcess[str]:
     payload = raw if raw is not None else json.dumps(
         {"tool_name": "Bash", "tool_input": {"command": command}, **extra}
         if agent != "cursor"
@@ -54,7 +57,7 @@ def codex_entry(event: str) -> dict:
     return {"command": guarded(event, "codex"), "timeout": 10, "type": "command"}
 
 
-def read(path: Path):
+def read(path: Path) -> Any:
     return json.loads(path.read_text(encoding="utf-8"))
 
 
@@ -70,7 +73,7 @@ class GuardedCommandWalk(unittest.TestCase):
     def command(self, event_group: str) -> str:
         return self.settings[event_group][0]["hooks"][0]["command"]
 
-    def run_hook(self, command: str, path: str, stdin: str = "{}"):
+    def run_hook(self, command: str, path: str, stdin: str = "{}") -> subprocess.CompletedProcess[str]:
         return subprocess.run(
             ["/bin/sh", "-c", command], cwd=self.world.code, input=stdin, capture_output=True, text=True,
             env={**os.environ, "PATH": path, "PYTHONPATH": str(PROJECT_ROOT / "src")}, check=False, timeout=60,
@@ -217,7 +220,7 @@ class SessionStartWalk(unittest.TestCase):
         return output["hookSpecificOutput"]["additionalContext"]
 
     def test_prime_is_bounded_lists_a_few_ready_rows_counts_and_the_six_verbs(self) -> None:
-        specs = [{"title": f"Ready work number {n} " + "long " * 30, "priority": n % 3} for n in range(30)]
+        specs: list[dict[str, object]] = [{"title": f"Ready work number {n} " + "long " * 30, "priority": n % 3} for n in range(30)]
         specs.append({"ref": "a", "title": "first"})
         specs.append({"title": "waits", "needs": ["@a"]})
         specs.append({"title": "second wait", "needs": ["@a"]})

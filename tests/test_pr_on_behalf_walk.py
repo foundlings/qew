@@ -11,7 +11,7 @@ import unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "src"))
 
-from tests.pr_harness import PrWorld
+from tests.pr_harness import PrWorld, Run
 
 
 class OnBehalfWalk(unittest.TestCase):
@@ -21,7 +21,7 @@ class OnBehalfWalk(unittest.TestCase):
         self.item = self.w.item("Work")
         self.assertEqual(self.w.open(self.item).code, 0)  # opened by "tester"
 
-    def act(self, *argv: str, owner: str) -> object:
+    def act(self, *argv: str, owner: str) -> Run:
         return self.w.qew("pr", *argv, "--on-behalf-of", owner, actor="coordinator")
 
     def test_ready_then_draft_then_sync_then_close_for_the_opener(self) -> None:

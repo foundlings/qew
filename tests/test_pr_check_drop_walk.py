@@ -36,7 +36,9 @@ class CheckDropWalk(unittest.TestCase):
         record = next(m for m in self.w.ledger.load_mirrors(self.item) if m.get("kind") == "pr")
         self.assertIn("later", json.dumps(record["dropped"]))
         self.assertIn("moves to the follow-up item", json.dumps(record["dropped"]))
-        self.assertEqual(self.w.ledger.snapshot().folds[self.item].state.value, "claimed")
+        state = self.w.ledger.snapshot().folds[self.item].state
+        assert state is not None
+        self.assertEqual(state.value, "claimed")
         merged_ready = self.w.qew("pr", "check", "1", "--all")
         self.assertEqual(merged_ready.code, 0, merged_ready)
         self.assertEqual(self.body().count("- [ ]"), 0)

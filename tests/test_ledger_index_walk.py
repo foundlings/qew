@@ -9,7 +9,8 @@ import unittest
 
 from tests.ledger_harness import QUOTE, World  # first: it puts src/ on the path
 from qew import ledger_graph
-from qew.ledger_store import open_ledger
+from qew.lazy_map import LazyMap
+from qew.ledger_store import Snapshot, open_ledger
 
 TRACE = {"QEW_TRACE": "1"}
 
@@ -26,7 +27,7 @@ class LedgerIndexWalk(unittest.TestCase):
         self.assertEqual(w.run("set", self.second, "--needs", self.first).returncode, 0)
         self.assertEqual(w.run("start", self.first).returncode, 0)
 
-    def snapshots(self):
+    def snapshots(self) -> tuple[Snapshot, Snapshot]:
         ledger = open_ledger(self.world.ledger, "TST")
         return ledger.snapshot(), ledger.snapshot(lazy=True)
 
@@ -34,7 +35,8 @@ class LedgerIndexWalk(unittest.TestCase):
         full, lazy = self.snapshots()
         self.assertEqual(ledger_graph.children(lazy), ledger_graph.children(full))
         self.assertEqual(ledger_graph.blocks(lazy), ledger_graph.blocks(full))
-        self.assertEqual(lazy.claims_of("tester"), sum(1 for f in full.folds.values() if f.owner == "tester" and f.state.value == "claimed"))
+        self.assertEqual(lazy.claims_of("tester"), sum(1 for f in full.folds.values() if f.owner == "tester" and f.state is not None and f.state.value == "claimed"))
+        assert isinstance(lazy.items, LazyMap) and isinstance(lazy.folds, LazyMap)
         self.assertEqual(lazy.items.built(), 0, "the edge questions built items")
         self.assertEqual(lazy.folds.built(), 0, "the claim question built folds")
 
@@ -93,6 +95,7 @@ class LedgerIndexWalk(unittest.TestCase):
         self.assertEqual(ledger_graph.children(lazy), ledger_graph.children(full))
         self.assertEqual(ledger_graph.blocks(lazy), ledger_graph.blocks(full))
         self.assertEqual(lazy.claims_of("tester"), full.claims_of("tester"))
+        assert isinstance(lazy.items, LazyMap)
         self.assertEqual(lazy.items.built(), 0)
         self.assertEqual(ledger_graph.children(ledger.snapshot(lazy=True)), ledger_graph.children(full))  # and again, from the stored file
 

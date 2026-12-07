@@ -7,6 +7,7 @@ and a close that is not idempotent or leaves the pull request open.
 import os
 import sys
 import unittest
+from typing import TYPE_CHECKING
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "src"))
 
@@ -20,7 +21,16 @@ from tests.fake_forgejo import FakeForgejo
 from tests.fake_github import FakeGitHub
 
 
-class AdoptContract:
+if TYPE_CHECKING:
+    _ContractBase = unittest.TestCase
+else:
+    _ContractBase = object  # at run time the contract is a mixin: only the two backend walks below are test cases
+
+
+class AdoptContract(_ContractBase):
+    fake: FakeGitHub | FakeForgejo
+    backend: GitHub | Forgejo
+
     def populate(self) -> None:
         for head in ("main", "wip", "wip-two", "gone"):
             self.fake.add_branch(head)

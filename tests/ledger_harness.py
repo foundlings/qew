@@ -20,9 +20,11 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 
 if os.environ.get("QEW_TEST_SCHEMA") == "8":  # run the walks on the sharded layout: a Ledger built by hand declares it too (the product always reads the file)
     from qew import ledger_store as _ledger_store
-    _defaults = list(_ledger_store.Ledger.__init__.__defaults__)  # type: ignore[misc]
+    _original_defaults = _ledger_store.Ledger.__init__.__defaults__
+    assert _original_defaults is not None
+    _defaults = list(_original_defaults)
     _defaults[_defaults.index(5)] = 8
-    _ledger_store.Ledger.__init__.__defaults__ = tuple(_defaults)  # type: ignore[misc]
+    _ledger_store.Ledger.__init__.__defaults__ = tuple(_defaults)
 os.environ.setdefault("QEW_UNDER_TEST", "1")  # qew then refuses any ledger outside the temp directory (see ledger_config)
 QUOTE = "887: 'please track this work in the Qew ledger now'"
 
@@ -62,6 +64,7 @@ class World:
     def __init__(self, mirrors: str = "", ledger_vcs: str | None = None, remote: bool = False,
                  replication: str = "", schema: str = "") -> None:
         self._temporary = tempfile.TemporaryDirectory()
+        self._owner = True
         base = Path(self._temporary.name)
         self.base = base
         if not replication:
@@ -136,7 +139,7 @@ class World:
         return other
 
     def close(self) -> None:
-        if getattr(self, "_owner", True):
+        if self._owner:
             for attempt in range(5):  # a detached sync worker may still be writing into the tree
                 try:
                     self._temporary.cleanup()

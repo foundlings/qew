@@ -23,6 +23,7 @@ class ForgePriorityWalk(unittest.TestCase):
         text = (ROOT / "docs" / "specs" / "forges.md").read_text(encoding="utf-8")
         section = re.search(r"## Support priority\n(.*?)(\n## |\Z)", text, re.S)
         self.assertIsNotNone(section, "forges.md has no `## Support priority` section")
+        assert section is not None
         body = section.group(1)
         for needle in ("GitHub", "Forgejo", "Gitea", "first-class", "GitLab", "not extended"):
             self.assertIn(needle, body)

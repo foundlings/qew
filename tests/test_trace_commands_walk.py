@@ -48,6 +48,7 @@ class TraceCommandsWalk(unittest.TestCase):
         self.assertEqual(run.returncode, 0, run.stderr)
         waited = re.search(r"\+\s*([\d.]+)s lock lock wait .*evidence", run.stderr)
         self.assertIsNotNone(waited, run.stderr)
+        assert waited is not None
         self.assertGreaterEqual(float(waited.group(1)), 0.5)
 
     def test_a_traced_read_names_the_ledger_load_and_the_read_side_pull(self) -> None:

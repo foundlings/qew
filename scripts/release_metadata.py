@@ -9,6 +9,7 @@ from pathlib import Path
 import re
 import sys
 import uuid
+from typing import Any
 
 
 SOURCE_SHA = re.compile(r"[0-9a-f]{40}(?:[0-9a-f]{24})?")
@@ -60,7 +61,7 @@ def sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
-def spdx_document(version: str, source_sha: str, created: str) -> dict:
+def spdx_document(version: str, source_sha: str, created: str) -> dict[str, Any]:
     package_id = "SPDXRef-Package-qew"
     namespace_seed = f"{REPOSITORY}/releases/{version}/{source_sha}"
     namespace_id = uuid.uuid5(uuid.NAMESPACE_URL, namespace_seed)
@@ -103,7 +104,7 @@ def spdx_document(version: str, source_sha: str, created: str) -> dict:
     }
 
 
-def write_json(path: Path, document: dict) -> None:
+def write_json(path: Path, document: dict[str, Any]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(document, indent=2, sort_keys=True) + "\n", encoding="utf-8")
 

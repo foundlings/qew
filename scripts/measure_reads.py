@@ -15,6 +15,7 @@ import json
 from pathlib import Path
 import re
 import sys
+from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -54,13 +55,13 @@ def fixture(world: World):
     return first, [first, *related]
 
 
-def raw_bytes(world: World, only: list = None) -> int:
+def raw_bytes(world: World, only: list[str] | None = None) -> int:
     """Bytes of the item and event files (all of them, or only those of the named items)."""
     files = [*(world.ledger / "items").glob("*/*/item.md"), *(world.ledger / "events").glob("*/*/*.json")]  # the sharded layout
     return sum(path.stat().st_size for path in files if only is None or path.parent.name in only)
 
 
-def measure() -> dict:
+def measure() -> dict[str, Any]:
     world = World(schema="8")  # the steady state: a flat ledger's prime carries a one-off migration notice
     try:
         shown, related = fixture(world)

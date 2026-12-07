@@ -14,7 +14,7 @@ from qew import cmd_project, cmd_sync, ledger_config, sync as sync_module, sync_
 from qew.forge_github import GitHub
 from qew.forge_http import urllib_transport
 from qew.ledger_store import Ledger
-from qew.sync import Target, sync_target
+from qew.sync import Target, TargetReport, sync_target
 from tests.fake_github import TOKEN, FakeGitHub
 from tests.ledger_harness import QUOTE, World
 
@@ -30,7 +30,9 @@ class RollupWalk(unittest.TestCase):
         return sync_plan.column(Ledger(self.world.ledger, "TST").snapshot(), item)
 
     def state(self, item: str) -> str:
-        return Ledger(self.world.ledger, "TST").snapshot().folds[item].state.value
+        state = Ledger(self.world.ledger, "TST").snapshot().folds[item].state
+        assert state is not None
+        return state.value
 
     def make(self, kind: str, *arguments: str) -> str:
         return self.world.create("--kind", kind, "--title", f"{kind} work", *arguments, "--quote", QUOTE)
@@ -103,7 +105,7 @@ class RollupSyncWalk(unittest.TestCase):
         issue = world.create("--kind", "issue", "--title", "Mirrored", "--quote", QUOTE)
         task = world.create("--kind", "task", "--title", "Ledger only", "--parent", issue, "--quote", QUOTE)
 
-        def sync():
+        def sync() -> TargetReport:
             config = ledger_config.load(world.code)
             if not (world.ledger / "boards").exists():
                 cmd_project.ensure(config, None, build=lambda m: GitHub(m, urllib_transport(), ENV))

@@ -10,9 +10,9 @@ import tempfile
 import threading
 import unittest
 from pathlib import Path
-from types import SimpleNamespace
 
 from qew import filelock, syncworker
+from qew.ledger_config import Config
 
 
 class SyncQueueRaceWalk(unittest.TestCase):
@@ -20,17 +20,17 @@ class SyncQueueRaceWalk(unittest.TestCase):
         """Prevents an id vanishing between the append and the worker's take: all ids of all threads are accounted for."""
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
-        config = SimpleNamespace(ledger_path=Path(directory.name))
+        config = Config(Path(directory.name), Path(directory.name), "TST", "main", ())
         taken: set[str] = set()
         done = threading.Event()
 
         def writer(prefix: str) -> None:
             for number in range(400):
-                syncworker.enqueue(config, [f"{prefix}{number:04d}"])  # type: ignore[arg-type]
+                syncworker.enqueue(config, [f"{prefix}{number:04d}"])
 
         def worker() -> None:
             while not done.is_set():
-                taken.update(syncworker.take_queue(config))  # type: ignore[arg-type]
+                taken.update(syncworker.take_queue(config))
 
         threads = [threading.Thread(target=writer, args=(letter,)) for letter in "ABCDEF"]
         taker = threading.Thread(target=worker)
@@ -41,7 +41,7 @@ class SyncQueueRaceWalk(unittest.TestCase):
             thread.join()
         done.set()
         taker.join()
-        taken.update(syncworker.take_queue(config))  # type: ignore[arg-type]
+        taken.update(syncworker.take_queue(config))
         expected = {f"{letter}{number:04d}" for letter in "ABCDEF" for number in range(400)}
         self.assertEqual(sorted(expected - taken), [], f"{len(expected - taken)} of {len(expected)} enqueued ids were lost")
 

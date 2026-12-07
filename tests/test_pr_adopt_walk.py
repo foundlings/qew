@@ -14,6 +14,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(
 
 from qew import pr_body, pr_links
 from qew.forge import PullRequestSpec
+from qew.mirror_types import MirrorRecord
 from tests.pr_harness import PrWorld
 
 
@@ -22,7 +23,7 @@ class AdoptWalk(unittest.TestCase):
         self.w = PrWorld()
         self.addCleanup(self.w.close)
 
-    def record(self, item: str) -> dict:
+    def record(self, item: str) -> MirrorRecord:
         return next(m for m in self.w.ledger.load_mirrors(item) if m["kind"] == "pr")
 
     def orphan(self, item: str, head: str = "feature", draft: bool = True, marker_item: str = "") -> int:
@@ -211,7 +212,7 @@ class LockedOpenWalk(unittest.TestCase):
 
 
 class CloseWalk(unittest.TestCase):
-    def record(self, item: str) -> dict:
+    def record(self, item: str) -> MirrorRecord:
         return next(m for m in self.w.ledger.load_mirrors(item) if m["kind"] == "pr")
 
     def setUp(self) -> None:

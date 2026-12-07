@@ -9,15 +9,16 @@ import json
 import os
 import sys
 import unittest
+from typing import Any
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "src"))
 
 from qew import instants, ledger_config, pull_cursor
 from qew.cmd_status import collect, render
-from qew.forge import ForgeUnavailable
+from qew.forge import Forge, ForgeUnavailable
 from qew.forge_github import GitHub
 from qew.forge_http import urllib_transport
-from qew.forge_pull import pull_target
+from qew.forge_pull import PullReport, pull_target
 from qew.ledger_config import Mirror
 from qew.ledger_store import Ledger
 from qew.sync import Target, sync_target
@@ -38,14 +39,16 @@ class Clock:
     def __call__(self) -> datetime:
         return self.now
 
-    def advance(self, **delta) -> None:
+    def advance(self, **delta: float) -> None:
         self.now += timedelta(**delta)
 
 
-class Rig(unittest.TestCase):
+class Rig[F: Forge](unittest.TestCase):
+    forge: F
+
     forge_text = '\n[[mirror]]\nforge = "forgejo"\nrepo = "https://git.example/o/r"\n'
 
-    def start(self, forge, mirrors: str = "") -> None:
+    def start(self, forge: F, mirrors: str = "") -> None:
         self.world = World(mirrors or self.forge_text, replication=OFF)
         self.addCleanup(self.world.close)
         self.clock = Clock()
@@ -61,14 +64,14 @@ class Rig(unittest.TestCase):
         sync_target(self.ledger, self.target, self.config)
         return item
 
-    def pull(self, full: bool = False):
+    def pull(self, full: bool = False) -> PullReport:
         return pull_target(self.ledger, self.target, full=full, clock=self.clock)
 
     def exists_divergences(self, item: str) -> int:
         return sum(1 for e in self.world.events(item) if e["type"] == "forge_divergence" and e["field"] == "exists")
 
 
-class SincePullWalk(Rig):
+class SincePullWalk(Rig[MemoryForge]):
     def setUp(self) -> None:
         memory = MemoryForge("git.example")
         self.start(memory)
@@ -77,7 +80,7 @@ class SincePullWalk(Rig):
         self.clock.advance(minutes=10)
         self.assertEqual(self.pull().mode, "full")
 
-    def listed_last(self):
+    def listed_last(self) -> list[int]:
         return self.forge.listed[-1]
 
     def test_a_second_pull_with_no_forge_change_makes_one_request_and_imports_nothing(self) -> None:
@@ -151,10 +154,12 @@ class SincePullWalk(Rig):
         self.assertEqual(collect(self.config)["targets"][0]["next_pull"], "full")
 
     def cursor_stamp(self, key: str) -> datetime:
-        return instants.parse_instant(json.loads(self.cursor_path.read_text())[key])
+        stamp = instants.parse_instant(json.loads(self.cursor_path.read_text())[key])
+        assert stamp is not None
+        return stamp
 
 
-class ConditionalPullWalk(Rig):
+class ConditionalPullWalk(Rig[GitHub]):
     def setUp(self) -> None:
         self.github = FakeGitHub(page_size=2).start()
         self.addCleanup(self.github.stop)
@@ -164,7 +169,7 @@ class ConditionalPullWalk(Rig):
         self.items = [self.add_item(f"Item {n}") for n in range(1, 6)]  # numbers 1-5: three pages of two
         self.assertEqual(self.pull().mode, "conditional")
 
-    def list_requests(self):
+    def list_requests(self) -> list[tuple[str, str, Any]]:
         return [r for r in self.github.requests if r[0] == "GET" and "/issues?" in r[1]]
 
     def test_an_unchanged_forge_costs_one_304_per_page_and_imports_nothing(self) -> None:

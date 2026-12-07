@@ -110,7 +110,7 @@ class ReleaseMetadataWalk(unittest.TestCase):
             self.assertEqual(first[0].read_bytes(), second[0].read_bytes())
             self.assertEqual(first[1].read_bytes().replace(b"a.json", b"b.json"), second[1].read_bytes())
 
-    def _run(self, distribution: Path, sbom: Path, checksums: Path, overrides: dict = None) -> subprocess.CompletedProcess:
+    def _run(self, distribution: Path, sbom: Path, checksums: Path, overrides: dict[str, str] | None = None) -> subprocess.CompletedProcess:
         options = {
             "--dist": str(distribution),
             "--sbom": str(sbom),

@@ -32,6 +32,7 @@ import shutil
 import subprocess
 import sys
 import time
+from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
 CACHE = Path(os.environ.get("QEW_GATE_CACHE") or ROOT / ".gate-cache")
@@ -159,7 +160,7 @@ def files_run(trace_dir: Path) -> list[str]:
     return sorted(found)
 
 
-def load(path: Path) -> dict:
+def load(path: Path) -> dict[str, Any]:
     try:
         return json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):

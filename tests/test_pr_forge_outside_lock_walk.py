@@ -6,10 +6,10 @@ ledger because the short write section was skipped; and `pr open` creating the f
 lock timeout leaves an orphan no later verb accepts (it opens inside the lock: nothing is created without the record).
 """
 
-import json
 import os
 import sys
 import unittest
+from collections.abc import Callable
 from unittest import mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "src"))
@@ -30,9 +30,9 @@ class ForgeOutsideLockWalk(unittest.TestCase):
         for name in names:
             original = getattr(self.w.forge, name)
 
-            def recording(*args: object, _name: str = name, _original: object = original, **kwargs: object) -> object:
+            def recording(*args: object, _name: str = name, _original: Callable[..., object] = original, **kwargs: object) -> object:
                 self.during.setdefault(_name, []).append(filelock.is_held(self.lock))
-                return _original(*args, **kwargs)  # type: ignore[operator]
+                return _original(*args, **kwargs)
 
             patcher = mock.patch.object(self.w.forge, name, recording)
             patcher.start()

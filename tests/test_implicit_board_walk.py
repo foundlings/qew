@@ -39,7 +39,7 @@ class ImplicitBoardWalk(unittest.TestCase):
         self.addCleanup(handle.close)
         return handle
 
-    def column(self, number: int) -> str:
+    def column(self, number: int) -> str | None:
         return self.fake.item_value("1", self.fake.issues[number]["node_id"], "Status")
 
     def scoped_cost(self, existing: int):

@@ -12,7 +12,7 @@ import unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "src"))
 
-from qew.forge import ForgeAuth, ForgeRejected, ForgeUnavailable
+from qew.forge import ForgeAuth, ForgeRejected, ForgeUnavailable, PullRequestSpec, RemotePullRequest
 from tests.pr_harness import PrWorld
 
 CLOSING_TABLE = (
@@ -197,11 +197,11 @@ class DraftAndOwnerWalk(unittest.TestCase):
         seen: list[bool] = []
         original = self.w.forge.open_pull_request
 
-        def recording(spec: object) -> object:
+        def recording(spec: PullRequestSpec) -> RemotePullRequest:
             seen.append(any(event["type"] == "claimed" for event in self.w.events(item)))
             return original(spec)
 
-        self.w.forge.open_pull_request = recording  # type: ignore[method-assign]
+        self.w.forge.open_pull_request = recording
         run = self.w.open(item)
         self.assertEqual(run.code, 0, run)
         self.assertEqual(seen, [False], "the item was already claimed when the forge was asked")

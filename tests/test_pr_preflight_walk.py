@@ -7,10 +7,12 @@ import json
 import os
 import sys
 import unittest
+from typing import cast
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "src"))
 
-from tests.pr_harness import PrWorld
+from tests.memory_forge import MemoryForge
+from tests.pr_harness import PrWorld, Run
 
 
 class NoForge:
@@ -27,9 +29,9 @@ class PreflightWalk(unittest.TestCase):
         self.root = self.w.item("Root", kind="epic")
         self.assertEqual(self.w.open(self.root).code, 0)
 
-    def check(self, *numbers: str, json_out: bool = False, extra: tuple[str, ...] = ()):
+    def check(self, *numbers: str, json_out: bool = False, extra: tuple[str, ...] = ()) -> Run:
         argv = ["pr", "merge", *numbers, "--check", "--ledger-only", *extra, *(["--json"] if json_out else [])]
-        return self.w.qew(*argv, forge=NoForge())  # type: ignore[arg-type]
+        return self.w.qew(*argv, forge=cast(MemoryForge, NoForge()))
 
     def ledger_files(self) -> dict[str, str]:
         base = self.w.world.ledger
@@ -100,7 +102,7 @@ class PreflightWalk(unittest.TestCase):
 
     def test_ledger_only_without_check_is_refused(self) -> None:
         """Prevents a merge being attempted by a flag that promises no forge use."""
-        run = self.w.qew("pr", "merge", "1", "--ledger-only", forge=NoForge())  # type: ignore[arg-type]
+        run = self.w.qew("pr", "merge", "1", "--ledger-only", forge=cast(MemoryForge, NoForge()))
         self.assertEqual(run.code, 2, run)
         self.assertIn("--check", run.err)
         self.assertEqual(self.w.forge.pulls[1].state, "open")

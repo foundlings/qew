@@ -27,6 +27,7 @@ HOLDER = (
 def start_holder(path: Path) -> subprocess.Popen:
     process = subprocess.Popen([sys.executable, "-c", HOLDER, str(path)], stdout=subprocess.PIPE, text=True,
                                env={**os.environ, "PYTHONPATH": str(SRC.parent)})
+    assert process.stdout is not None
     assert process.stdout.readline().strip() == "held"
     return process
 
@@ -141,8 +142,8 @@ class FileLockWalk(unittest.TestCase):
 
         order: list[str] = []
 
-        def take(name: str, **options: object) -> None:
-            with filelock.hold(self.path, verb=name, wait_s=20, **options):  # type: ignore[arg-type]
+        def take(name: str, urgent: bool = False) -> None:
+            with filelock.hold(self.path, verb=name, wait_s=20, urgent=urgent):
                 order.append(name)
                 time.sleep(0.3)
 

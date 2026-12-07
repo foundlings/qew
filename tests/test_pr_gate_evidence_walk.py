@@ -8,15 +8,25 @@ The VCS is the seam: `code_vcs.is_ancestor` is replaced, since a real repository
 import tempfile
 import unittest
 from pathlib import Path
-from types import SimpleNamespace
 from unittest import mock
 
 from qew import cmd_finish, code_vcs, pr_gate
 from qew.errors import QewError
+from qew.ledger_config import Config
+from qew.ledger_event import Event, Folded
+from qew.ledger_store import Ledger, Snapshot
 
 AMBIGUOUS = "pvntuxyp"
 GOOD = "urmwxouykqtz"
 HEAD = "e95c50a56ba3"
+
+
+def config_at(root: Path) -> Config:
+    return Config(root=root, ledger_path=root / "ledger", prefix="TST", target="main", mirrors=())
+
+
+def evidence_events(*changes: str) -> list[Event]:
+    return [Event(f"e{number}", "evidence", "2026-01-01T00:00:00Z", "actor", {"vcs": "jj", "change_ids": [change]}) for number, change in enumerate(changes)]
 
 
 class EvidenceCoversWalk(unittest.TestCase):
@@ -24,11 +34,7 @@ class EvidenceCoversWalk(unittest.TestCase):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         (Path(temporary.name) / ".jj").mkdir()
-        self.config = SimpleNamespace(root=Path(temporary.name))
-
-    @staticmethod
-    def events(*changes: str) -> list[dict[str, object]]:
-        return [{"vcs": "jj", "change_ids": [change]} for change in changes]
+        self.config = config_at(Path(temporary.name))
 
     @staticmethod
     def resolver(change: str, target: str) -> bool:
@@ -38,7 +44,7 @@ class EvidenceCoversWalk(unittest.TestCase):
 
     def covers(self, *changes: str) -> bool:
         with mock.patch.object(code_vcs, "is_ancestor", side_effect=lambda _root, _kind, change, target: self.resolver(change, target)):
-            return pr_gate.evidence_covers(self.config, self.events(*changes), HEAD)  # type: ignore[arg-type]
+            return pr_gate.evidence_covers(self.config, evidence_events(*changes), HEAD)
 
     def test_covering_evidence_after_an_ambiguous_change_still_passes(self) -> None:
         """Prevents the ambiguous first event aborting the check before the covering third event is read."""
@@ -65,11 +71,11 @@ class LandedCommitsWalk(unittest.TestCase):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         (Path(temporary.name) / ".jj").mkdir()
-        self.config = SimpleNamespace(root=Path(temporary.name))
+        self.config = config_at(Path(temporary.name))
 
     def landed(self, *changes: str) -> tuple[list[str], list[str]]:
-        events = [{"vcs": "jj", "change_ids": [change]} for change in changes]
-        snapshot = SimpleNamespace(folds={"I": SimpleNamespace(evidence=events)})
+        folded = Folded(None, "", tuple(evidence_events(*changes)), ())
+        snapshot = Snapshot(ledger=Ledger(self.config.ledger_path), items={}, folds={"I": folded}, events={})
 
         def landing(_root: Path, _kind: str, change: str, _target: str) -> tuple[code_vcs.Landing, str]:
             if change == AMBIGUOUS:
@@ -77,7 +83,7 @@ class LandedCommitsWalk(unittest.TestCase):
             return code_vcs.Landing.LANDED, "f" * 40
 
         with mock.patch.object(code_vcs, "landing", side_effect=landing):
-            return cmd_finish._landed_commits(self.config, snapshot, "I", "main")  # type: ignore[arg-type]
+            return cmd_finish._landed_commits(self.config, snapshot, "I", "main")
 
     def test_a_landed_event_after_an_ambiguous_one_completes(self) -> None:
         """Prevents one ambiguous short change id blocking completion although another recorded event landed."""

@@ -6,14 +6,12 @@ follower the forge never marked merged recorded as merged, and the ledger left w
 
 import os
 import sys
-import threading
-import time
 import unittest
 from unittest import mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "src"))
 
-from qew.ledger_store import Ledger
+from qew.ledger_store import Ledger, Snapshot
 from tests.ledger_harness import git
 from tests.pr_harness import PrWorld
 
@@ -89,9 +87,9 @@ class BatchWalk(unittest.TestCase):
         asked: list[list[int]] = []
         snapshot, together = Ledger.snapshot, self.w.forge.read_pull_requests
 
-        def counted(ledger: Ledger, *args: object, **kwargs: object):
+        def counted(ledger: Ledger, verify: bool = False, lazy: bool = True) -> Snapshot:
             snapshots.append(1)
-            return snapshot(ledger, *args, **kwargs)
+            return snapshot(ledger, verify, lazy)
 
         def batch(numbers):
             asked.append(list(numbers))

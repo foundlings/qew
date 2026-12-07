@@ -8,6 +8,7 @@ backend without branch support pretending to have it.
 import os
 import sys
 import unittest
+from typing import TYPE_CHECKING
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "src"))
 
@@ -23,8 +24,25 @@ from tests.fake_github import FakeGitHub
 from tests.fake_gitlab import FakeGitLab
 
 
-class BranchContract:
+if TYPE_CHECKING:
+    _ContractBase = unittest.TestCase
+else:
+
+    class _ContractBase:
+        """A plain mixin at runtime, so the contract is only collected through the concrete walks."""
+
+
+class BranchContract[Fake: FakeGitHub | FakeForgejo](_ContractBase):
     """The behaviour every supporting backend shares; subclasses supply `self.fake` and `self.backend`."""
+
+    fake: Fake
+    backend: Forge
+
+    def protect(self, name: str) -> None:
+        raise NotImplementedError
+
+    def open_pulls(self) -> None:
+        raise NotImplementedError
 
     def populate(self) -> None:
         self.fake.add_branch("main")
@@ -68,7 +86,7 @@ class BranchContract:
         self.assertEqual(sorted(self.backend.list_open_pull_heads()), ["wip"])
 
 
-class GitHubBranchWalk(BranchContract, unittest.TestCase):
+class GitHubBranchWalk(BranchContract[FakeGitHub], unittest.TestCase):
     def setUp(self) -> None:
         self.fake = FakeGitHub(page_size=2).start()
         self.addCleanup(self.fake.stop)
@@ -84,7 +102,7 @@ class GitHubBranchWalk(BranchContract, unittest.TestCase):
             self.fake.pulls[number]["state"] = state
 
 
-class ForgejoBranchWalk(BranchContract, unittest.TestCase):
+class ForgejoBranchWalk(BranchContract[FakeForgejo], unittest.TestCase):
     def setUp(self) -> None:
         self.fake = FakeForgejo().start()
         self.addCleanup(self.fake.stop)

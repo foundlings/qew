@@ -7,10 +7,12 @@ import json
 import os
 import sys
 import unittest
+from typing import cast
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "src"))
 
 from tests.pr_harness import PrWorld
+from tests.memory_forge import MemoryForge
 from tests.test_pr_preflight_walk import NoForge
 
 
@@ -30,7 +32,7 @@ class DeclaredPreflightWalk(unittest.TestCase):
 
     def check(self, *numbers: int, json_out: bool = False):
         argv = ["pr", "merge", *map(str, numbers), "--check", "--ledger-only", *(["--json"] if json_out else [])]
-        return self.w.qew(*argv, forge=NoForge())  # type: ignore[arg-type]
+        return self.w.qew(*argv, forge=cast(MemoryForge, NoForge()))
 
     def refusals(self, *numbers: int) -> list[dict]:
         return json.loads(self.check(*numbers, json_out=True).out)["refusals"]

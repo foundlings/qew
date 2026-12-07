@@ -15,7 +15,7 @@ from unittest import mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "src"))
 
-from qew.ledger_store import Ledger
+from qew.ledger_store import Ledger, Snapshot
 from tests.pr_harness import PrWorld
 
 
@@ -49,9 +49,9 @@ class ReadyBatchWalk(unittest.TestCase):
         lock = threading.Lock()
         snapshot, ready = Ledger.snapshot, self.w.forge.mark_pull_request_ready
 
-        def counted(ledger: Ledger, *args: object, **kwargs: object):
+        def counted(ledger: Ledger, verify: bool = False, lazy: bool = True) -> Snapshot:
             snapshots.append(1)
-            return snapshot(ledger, *args, **kwargs)
+            return snapshot(ledger, verify, lazy)
 
         def slow(number: int):
             with lock:

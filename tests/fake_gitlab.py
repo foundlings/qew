@@ -450,7 +450,7 @@ def _handler(fake: FakeGitLab):
 
         do_GET = do_POST = do_PUT = do_DELETE = _serve
 
-        def log_message(self, *args: Any) -> None:
+        def log_message(self, format: str, *args: Any) -> None:  # noqa: A002 - stdlib signature
             return None
 
     return Handler

@@ -37,7 +37,7 @@ VIEWS = [
 ]
 
 
-class BoardFixture:
+class BoardFixture(unittest.TestCase):
     def setUp(self) -> None:
         self.fake = FakeGitHub().start()
         self.addCleanup(self.fake.stop)

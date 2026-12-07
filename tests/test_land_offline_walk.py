@@ -7,11 +7,13 @@ failure it prevents.
 import os
 import sys
 import unittest
+from typing import cast
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "src"))
 
 from tests.ledger_harness import git
 from tests.pr_harness import PrWorld
+from tests.memory_forge import MemoryForge
 from tests.test_pr_preflight_walk import NoForge
 
 
@@ -23,7 +25,7 @@ class OfflineLandWalk(unittest.TestCase):
         self.assertEqual(self.w.open(self.item, "--closes", self.item).code, 0)
 
     def land(self, head: str, *extra: str):
-        return self.w.qew("land", "1", "--offline", "--head", head, *extra, forge=NoForge())  # type: ignore[arg-type]
+        return self.w.qew("land", "1", "--offline", "--head", head, *extra, forge=cast(MemoryForge, NoForge()))
 
     def test_a_head_on_the_target_lands_with_no_forge(self) -> None:
         """Prevents offline or forge-less work being unable to record that its pull request merged."""
@@ -46,7 +48,7 @@ class OfflineLandWalk(unittest.TestCase):
 
     def test_the_head_is_read_from_the_checkout_when_not_named(self) -> None:
         """Prevents needing the forge just to learn the head: the recorded branch is looked up locally, and the refusal says how to name it."""
-        run = self.w.qew("land", "1", "--offline", forge=NoForge())  # type: ignore[arg-type]
+        run = self.w.qew("land", "1", "--offline", forge=cast(MemoryForge, NoForge()))
         self.assertEqual(run.code, 4, run)
         self.assertIn("--head", run.err)
 

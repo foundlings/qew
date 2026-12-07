@@ -4,10 +4,10 @@ build-backend = "setuptools.build_meta"
 
 [tool.ty.environment]
 python-version = "3.15"
-root = ["src"]
+root = [".", "src"]
 
 [tool.ty.src]
-include = ["src/qew"]
+include = ["src/qew", "scripts", "tests"]
 
 [tool.ty.rules]
 # ty has no strict switch: the strict rules are named here, every one an error.
@@ -30,3 +30,11 @@ ignore = ["UP042", "ANN401"]
 
 [tool.ruff.lint.per-file-ignores]
 "scripts/**" = ["ANN"]  # scripts are linted for modern typing, never held to annotations  # (str, Enum) keeps str() as "Class.member"; StrEnum would change it
+
+[[tool.ty.overrides]]
+include = ["tests/**", "scripts/**"]
+
+[tool.ty.overrides.rules]
+# Tests and scripts are held to type correctness, not to the annotation style of the package.
+missing-override-decorator = "ignore"
+missing-type-argument = "ignore"

@@ -7,6 +7,7 @@ prefixes, deleting on a read-only mirror, deleting during a dry run, and wedging
 import os
 import sys
 import unittest
+from typing import TYPE_CHECKING
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "src"))
 
@@ -54,8 +55,14 @@ class ForgejoSide:
         return set(self.fake.labels.values())
 
 
-class PruneLabelsWalk:
-    side_class = None
+if TYPE_CHECKING:
+    _TestBase = unittest.TestCase
+else:
+    _TestBase = object  # the mixin is not itself a test; the concrete classes below add TestCase
+
+
+class PruneLabelsWalk(_TestBase):
+    side_class: type[GitHubSide | ForgejoSide]
     read_only = ""
 
     def setUp(self) -> None:

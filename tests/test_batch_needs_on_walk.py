@@ -5,6 +5,7 @@ row that stages a need with no evidence on the branch, and a bad value that half
 """
 
 import json
+import subprocess
 import unittest
 
 from tests.ledger_harness import World, git
@@ -23,7 +24,7 @@ class BatchNeedsOnWalk(unittest.TestCase):
         w.run("start", self.need)
         self.path = w.base / "rows.jsonl"
 
-    def batch(self, *rows: object) -> object:
+    def batch(self, *rows: object) -> subprocess.CompletedProcess[str]:
         self.path.write_text("\n".join(json.dumps(row) for row in rows) + "\n", encoding="utf-8")
         return self.world.run("batch", "--manifest", str(self.path))
 
@@ -31,7 +32,7 @@ class BatchNeedsOnWalk(unittest.TestCase):
         """Prevents the fallback to separate calls: the claim event names the branch and the staged need."""
         self.world.run("evidence", self.need, "--change", self.on_branch)
         done = self.batch({"op": "start", "item": self.work, "needs_on": "adu-fat"})
-        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)  # type: ignore[attr-defined]
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
         claim = next(event for event in self.world.events(self.work) if event["type"] == "claimed")
         self.assertEqual((claim["needs_on"], claim["staged_needs"]), ("adu-fat", self.need))
 
@@ -39,13 +40,13 @@ class BatchNeedsOnWalk(unittest.TestCase):
         """Prevents waving a need through in a batch: no evidence on the branch refuses the file, and no row applies."""
         before = len(self.world.events(self.work))
         done = self.batch({"op": "start", "item": self.work, "needs_on": "adu-fat"})
-        self.assertNotEqual(done.returncode, 0)  # type: ignore[attr-defined]
+        self.assertNotEqual(done.returncode, 0)
         self.assertEqual(len(self.world.events(self.work)), before)
 
     def test_needs_on_must_be_text(self) -> None:
         """Prevents a number or list being taken for a branch name."""
         done = self.batch({"op": "start", "item": self.work, "needs_on": 7})
-        self.assertNotEqual(done.returncode, 0)  # type: ignore[attr-defined]
+        self.assertNotEqual(done.returncode, 0)
 
 
 if __name__ == "__main__":

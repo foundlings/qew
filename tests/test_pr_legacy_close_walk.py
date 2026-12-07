@@ -12,6 +12,7 @@ import unittest
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "src"))
 
 from qew.forge import PullRequestSpec
+from qew.mirror_types import MirrorRecord
 from tests.pr_harness import PrWorld
 
 
@@ -22,7 +23,7 @@ class LegacyCloseWalk(unittest.TestCase):
         self.item = self.w.item("Remainder", claim=False)
         self.legacy = self.w.forge.open_pull_request(PullRequestSpec("old-branch", "main", "Old draft", "pre-qew body", True, "someone")).number
 
-    def mirror(self) -> dict:
+    def mirror(self) -> MirrorRecord:
         return next(m for m in self.w.ledger.load_mirrors(self.item) if m["_target"].endswith(f"-pr-{self.legacy}"))
 
     def test_an_unrecorded_pull_request_is_closed_and_recorded_on_the_named_item(self) -> None:

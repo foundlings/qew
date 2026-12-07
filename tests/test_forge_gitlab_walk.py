@@ -8,6 +8,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(
 
 import socket
 import unittest
+from collections.abc import Iterable, Mapping
 from unittest import mock
 
 from qew import forge_http
@@ -15,11 +16,14 @@ from dataclasses import replace
 
 from qew.forge import (
     COLUMNS,
+    CloseReason,
     ForgeAuth,
     ForgeRejected,
     ForgeUnavailable,
     IssueSpec,
     PullRequestSpec,
+    RemoteIssue,
+    RemotePullRequest,
     Placement,
     Unsupported,
     marker_for,
@@ -27,37 +31,38 @@ from qew.forge import (
 from qew.forge_gitlab import GitLab
 from qew.ledger_config import Mirror
 from tests.fake_gitlab import TOKEN, FakeGitLab
+from tests.fake_gitlab import _Project as FakeProject
 
 PATH = "group/sub/repo"
 
 
-def spec(title="Title", body="", labels=(), open=True, assignee="", close_reason=""):
+def spec(title: str = "Title", body: str = "", labels: Iterable[str] = (), open: bool = True, assignee: str = "", close_reason: CloseReason = "") -> IssueSpec:
     return IssueSpec(title, body, tuple(labels), open, close_reason, assignee)
 
 
 class GitLabBase(unittest.TestCase):
-    def setUp(self):
+    def setUp(self) -> None:
         self.fake = FakeGitLab().start()
         self.addCleanup(self.fake.stop)
         self.forge = self.backend()
 
-    def backend(self, env=None, project=None, api=True):
-        options = {"api": self.fake.api} if api else {}
+    def backend(self, env: Mapping[str, str] | None = None, project: str | None = None, api: bool = True) -> GitLab:
+        options: dict[str, object] = {"api": self.fake.api} if api else {}
         mirror = Mirror("gitlab", f"{self.fake.host}/{PATH}", project, "", options)
         return GitLab(mirror, forge_http.urllib_transport(timeout=5), {"GITLAB_TOKEN": TOKEN} if env is None else env)
 
-    def project(self):
+    def project(self) -> FakeProject:
         return self.fake.project(PATH)
 
-    def issue_with(self, **kwargs):
-        return self.forge.create_issue(spec(body=marker_for("A1"), **kwargs))
+    def issue_with(self, labels: Iterable[str] = (), assignee: str = "") -> RemoteIssue:
+        return self.forge.create_issue(spec(body=marker_for("A1"), labels=labels, assignee=assignee))
 
 
 
 class GitLabWalk(GitLabBase):
     # ----- issues -----
 
-    def test_create_find_read_round_trip(self):
+    def test_create_find_read_round_trip(self) -> None:
         created = self.forge.create_issue(spec("First", marker_for("A1") + "\nbody", ("kind:task",)))
         self.assertEqual((created.number, created.open, created.title), (1, True, "First"))
         self.assertEqual(created.labels, ("kind:task",))
@@ -72,24 +77,26 @@ class GitLabWalk(GitLabBase):
         self.assertIn("group%2Fsub%2Frepo", sent["raw_path"])
         self.assertEqual(sent["headers"]["private-token"], TOKEN)
 
-    def test_find_verifies_the_marker_in_what_the_forge_returns(self):
+    def test_find_verifies_the_marker_in_what_the_forge_returns(self) -> None:
         self.forge.create_issue(spec("Other", "no marker here"))
         self.fake.search_returns_all = True
         self.assertIsNone(self.forge.find_issue(marker_for("A1")))
 
-    def test_find_pages_through_results_and_bounds_the_walk(self):
+    def test_find_pages_through_results_and_bounds_the_walk(self) -> None:
         self.fake.page_size = 2
         self.fake.search_returns_all = True
         for index in range(5):
             self.forge.create_issue(spec(f"n{index}", marker_for(f"X{index}")))
-        self.assertEqual(self.forge.find_issue(marker_for("X0")).number, 1)
+        found = self.forge.find_issue(marker_for("X0"))
+        assert found is not None
+        self.assertEqual(found.number, 1)
         self.fake.endless_pages = True
         with mock.patch.object(forge_http, "MAX_PAGES", 3):
             with self.assertRaises(ForgeRejected):
                 self.forge.find_issue(marker_for("missing"))
         self.assertEqual(len(self.fake.requests("GET", "/issues")), 3 + 3)
 
-    def test_update_closes_and_reopens(self):
+    def test_update_closes_and_reopens(self) -> None:
         issue = self.issue_with()
         closed = self.forge.update_issue(issue.number, spec("T2", "b2", open=False, close_reason="not_planned"))
         self.assertEqual((closed.open, closed.title, closed.body), (False, "T2", "b2"))
@@ -97,7 +104,7 @@ class GitLabWalk(GitLabBase):
         reopened = self.forge.update_issue(issue.number, spec("T2", "b2"))
         self.assertTrue(reopened.open)
 
-    def test_labels_are_replaced_but_board_labels_survive(self):
+    def test_labels_are_replaced_but_board_labels_survive(self) -> None:
         issue = self.issue_with(labels=("old", "keep"))
         self.project().issues[0]["labels"].append("board::Ready")
         updated = self.forge.update_issue(issue.number, spec(labels=("new", "keep")))
@@ -105,7 +112,7 @@ class GitLabWalk(GitLabBase):
         cleared = self.forge.update_issue(issue.number, spec(labels=()))
         self.assertEqual(cleared.labels, ("board::Ready",))
 
-    def test_assignee_resolved_set_and_cleared(self):
+    def test_assignee_resolved_set_and_cleared(self) -> None:
         issue = self.issue_with(assignee="alice")
         self.assertEqual(issue.assignee, "alice")
         self.assertEqual(self.project().issues[0]["assignees"], [11])
@@ -114,13 +121,13 @@ class GitLabWalk(GitLabBase):
         with self.assertRaises(ForgeRejected):
             self.forge.update_issue(issue.number, spec(assignee="mallory"))
 
-    def test_label_with_a_comma_is_refused_before_any_request(self):
+    def test_label_with_a_comma_is_refused_before_any_request(self) -> None:
         before = len(self.fake.log)
         with self.assertRaises(ForgeRejected):
             self.forge.create_issue(spec(labels=("a,b",)))
         self.assertEqual(len(self.fake.log), before)
 
-    def test_malformed_forge_json_is_rejected_not_defaulted(self):
+    def test_malformed_forge_json_is_rejected_not_defaulted(self) -> None:
         self.issue_with()
         self.fake.malformed_issue_reads = True
         with self.assertRaises(ForgeRejected):
@@ -128,7 +135,7 @@ class GitLabWalk(GitLabBase):
 
     # ----- dependencies -----
 
-    def test_link_dependency_is_idempotent(self):
+    def test_link_dependency_is_idempotent(self) -> None:
         first = self.issue_with()
         second = self.forge.create_issue(spec("Second"))
         self.forge.link_dependency(second.number, first.number)
@@ -138,7 +145,7 @@ class GitLabWalk(GitLabBase):
         self.assertEqual(body["target_issue_iid"], 1)
         self.assertEqual(body["link_type"], "is_blocked_by")
 
-    def test_link_dependency_other_failures_are_not_swallowed(self):
+    def test_link_dependency_other_failures_are_not_swallowed(self) -> None:
         self.issue_with()
         with self.assertRaises(ForgeRejected) as caught:
             self.forge.link_dependency(1, 99)
@@ -146,7 +153,7 @@ class GitLabWalk(GitLabBase):
 
     # ----- boards -----
 
-    def test_ensure_board_creates_once_and_place_sets_exactly_one_column(self):
+    def test_ensure_board_creates_once_and_place_sets_exactly_one_column(self) -> None:
         board = self.forge.ensure_board(COLUMNS)
         self.assertEqual(board.columns, COLUMNS)
         self.assertTrue(board.url.endswith(f"/{PATH}/-/boards/{board.id}"))
@@ -165,7 +172,7 @@ class GitLabWalk(GitLabBase):
         self.forge.place_on_board(board, issue.number, "In progress")
         self.assertEqual(len(self.fake.requests("PUT", "/issues/1")), writes)
 
-    def test_board_lists_are_the_nine_statuses_and_priority_is_a_scoped_label(self):
+    def test_board_lists_are_the_nine_statuses_and_priority_is_a_scoped_label(self) -> None:
         """Prevents a GitLab board that lacks a status column or loses the priority when a card moves."""
         board = self.forge.ensure_board(COLUMNS)
         names = [x["label"]["name"] for x in self.project().boards[0]["lists"]]
@@ -180,11 +187,11 @@ class GitLabWalk(GitLabBase):
         self.assertEqual(self.forge.read_issue(1).labels, ("kind:task",))
         self.assertIsNone(self.forge.read_placement(board, 1))
 
-    def test_board_is_named_by_the_mirror_project_option(self):
+    def test_board_is_named_by_the_mirror_project_option(self) -> None:
         self.backend(project="Roadmap").ensure_board(COLUMNS)
         self.assertEqual([b["name"] for b in self.project().boards], ["Roadmap"])
 
-    def test_board_id_round_trips_as_the_project_option(self):
+    def test_board_id_round_trips_as_the_project_option(self) -> None:
         first = self.forge.ensure_board(COLUMNS)
         self.assertEqual(first.id, str(self.project().boards[0]["id"]))
         second = self.backend(project=first.id).ensure_board(COLUMNS)
@@ -192,12 +199,12 @@ class GitLabWalk(GitLabBase):
         self.assertEqual(len(self.project().boards), 1)
         self.assertEqual(len(self.project().boards[0]["lists"]), len(COLUMNS))
 
-    def test_existing_board_with_the_same_name_is_not_duplicated(self):
+    def test_existing_board_with_the_same_name_is_not_duplicated(self) -> None:
         self.backend(project="Roadmap").ensure_board(COLUMNS)
         self.backend(project="Roadmap").ensure_board(COLUMNS)
         self.assertEqual(len(self.project().boards), 1)
 
-    def test_placing_in_an_unknown_column_is_refused(self):
+    def test_placing_in_an_unknown_column_is_refused(self) -> None:
         board = self.forge.ensure_board(("Ready",))
         issue = self.issue_with()
         with self.assertRaises(ForgeRejected):
@@ -205,10 +212,10 @@ class GitLabWalk(GitLabBase):
 
     # ----- merge requests -----
 
-    def open_mr(self, draft=True):
+    def open_mr(self, draft: bool = True) -> RemotePullRequest:
         return self.forge.open_pull_request(PullRequestSpec("feature", "main", "Add it", "body", draft))
 
-    def test_open_read_ready_merge(self):
+    def test_open_read_ready_merge(self) -> None:
         opened = self.open_mr()
         self.assertEqual((opened.number, opened.state, opened.draft), (1, "open", True))
         self.assertEqual((opened.head_branch, opened.base_branch), ("feature", "main"))
@@ -230,7 +237,7 @@ class GitLabWalk(GitLabBase):
         self.assertEqual(body["should_remove_source_branch"], False)
         self.assertEqual(body["squash"], False)
 
-    def test_body_author_and_assignee_round_trip_and_an_edit_changes_only_the_body(self):
+    def test_body_author_and_assignee_round_trip_and_an_edit_changes_only_the_body(self) -> None:
         """A backend that truncates, escapes or drops the opener would let a checklist or ownership drift."""
         opened = self.forge.open_pull_request(PullRequestSpec("f", "main", "T", "- [ ] one\r\n", False, "alice"))
         self.assertEqual((opened.body, opened.author, opened.assignee), ("- [ ] one\r\n", "opener", "alice"))
@@ -240,7 +247,7 @@ class GitLabWalk(GitLabBase):
         with self.assertRaises(ForgeRejected):
             self.forge.read_pull_request(1)
 
-    def test_status_check_rule_needs_a_protected_branch_and_the_project_setting(self):
+    def test_status_check_rule_needs_a_protected_branch_and_the_project_setting(self) -> None:
         """An unreadable rule set must not be read as 'no checks required'."""
         self.assertFalse(self.forge.requires_status_checks("main"))
         self.project().only_allow_merge_if_pipeline_succeeds = True
@@ -251,7 +258,7 @@ class GitLabWalk(GitLabBase):
         with self.assertRaises(ForgeAuth):
             self.forge.requires_status_checks("main")
 
-    def test_auto_merge_waits_for_the_pipeline_and_a_bypass_merge_is_unsupported(self):
+    def test_auto_merge_waits_for_the_pipeline_and_a_bypass_merge_is_unsupported(self) -> None:
         opened = self.open_mr(draft=False)
         self.assertFalse(opened.auto_merge)
         self.assertTrue(self.forge.enable_auto_merge(1).auto_merge)
@@ -260,11 +267,11 @@ class GitLabWalk(GitLabBase):
             self.forge.merge_pull_request(1, opened.head_sha, bypass_checks=True)
         self.assertEqual(self.forge.merge_pull_request(1, opened.head_sha).merge_sha, "d" * 40)
 
-    def test_open_ready_directly(self):
+    def test_open_ready_directly(self) -> None:
         self.assertFalse(self.open_mr(draft=False).draft)
         self.assertEqual(self.project().merge_requests[0]["title"], "Add it")
 
-    def test_merge_refuses_a_moved_head(self):
+    def test_merge_refuses_a_moved_head(self) -> None:
         opened = self.forge.open_pull_request(PullRequestSpec("f", "main", "T", "", False))
         self.fake.push_head(PATH, 1)
         with self.assertRaises(ForgeRejected) as caught:
@@ -272,12 +279,12 @@ class GitLabWalk(GitLabBase):
         self.assertEqual(caught.exception.status, 409)
         self.assertEqual(self.forge.read_pull_request(1).state, "open")
 
-    def test_merge_refuses_a_draft(self):
+    def test_merge_refuses_a_draft(self) -> None:
         opened = self.open_mr()
         with self.assertRaises(ForgeRejected):
             self.forge.merge_pull_request(1, opened.head_sha)
 
-    def test_mergeable_and_checks_are_mapped(self):
+    def test_mergeable_and_checks_are_mapped(self) -> None:
         self.open_mr()
         cases = [
             ("mergeable", None, True, "none"),
@@ -294,7 +301,7 @@ class GitLabWalk(GitLabBase):
                 read = self.forge.read_pull_request(1)
                 self.assertEqual((read.mergeable, read.checks), (mergeable, checks))
 
-    def test_unknown_pipeline_status_is_rejected(self):
+    def test_unknown_pipeline_status_is_rejected(self) -> None:
         self.open_mr()
         self.fake.set_pipeline(PATH, 1, "mystery")
         with self.assertRaises(ForgeRejected):
@@ -302,21 +309,21 @@ class GitLabWalk(GitLabBase):
 
     # ----- failures -----
 
-    def test_missing_token_is_an_auth_error_before_any_request(self):
+    def test_missing_token_is_an_auth_error_before_any_request(self) -> None:
         with self.assertRaises(ForgeAuth):
             self.backend(env={}).read_issue(1)
         self.assertEqual(self.fake.log, [])
 
-    def test_wrong_token_is_an_auth_error(self):
+    def test_wrong_token_is_an_auth_error(self) -> None:
         with self.assertRaises(ForgeAuth):
             self.backend(env={"GITLAB_TOKEN": "wrong"}).read_issue(1)
 
-    def test_server_error_is_unavailable(self):
+    def test_server_error_is_unavailable(self) -> None:
         self.fake.fail_next(503, "/issues")
         with self.assertRaises(ForgeUnavailable):
             self.forge.read_issue(1)
 
-    def test_unreachable_host_is_unavailable(self):
+    def test_unreachable_host_is_unavailable(self) -> None:
         with socket.socket() as probe:
             probe.bind(("127.0.0.1", 0))
             port = probe.getsockname()[1]
@@ -325,7 +332,7 @@ class GitLabWalk(GitLabBase):
         with self.assertRaises(ForgeUnavailable):
             forge.read_issue(1)
 
-    def test_default_api_root_is_host_slash_api_v4(self):
+    def test_default_api_root_is_host_slash_api_v4(self) -> None:
         mirror = Mirror("gitlab", f"{self.fake.host}/{PATH}", None, "", {})
         forge = GitLab(mirror, forge_http.urllib_transport(timeout=5), {"GITLAB_TOKEN": TOKEN})
         self.issue_with()
@@ -333,7 +340,7 @@ class GitLabWalk(GitLabBase):
 
 
 class GitLabReadSideWalk(GitLabBase):
-    def test_listing_pages_oldest_first_with_closed_issues(self):
+    def test_listing_pages_oldest_first_with_closed_issues(self) -> None:
         """An import must see every issue, closed ones included, in creation order across pages."""
         self.fake.page_size = 2
         first = self.forge.create_issue(spec("one", "b", ("a",), assignee="alice"))
@@ -349,7 +356,7 @@ class GitLabReadSideWalk(GitLabBase):
         self.assertEqual({r["query"]["state"] for r in sent}, {"all"})
         self.assertGreaterEqual(len(sent), 3)
 
-    def test_comments_in_order_without_system_notes_and_create_round_trips(self):
+    def test_comments_in_order_without_system_notes_and_create_round_trips(self) -> None:
         """Pull must replay user comments only; GitLab's own activity lines are not comments."""
         self.fake.page_size = 2
         issue = self.issue_with()
@@ -364,7 +371,7 @@ class GitLabReadSideWalk(GitLabBase):
         self.assertEqual(comments[1], posted)
         self.assertTrue(all(c.id and c.created for c in comments))
 
-    def test_comment_count_follows_create_comment_on_every_read_path(self):
+    def test_comment_count_follows_create_comment_on_every_read_path(self) -> None:
         """Incremental pull relies on the count moving for user comments only, never system notes."""
         issue = self.issue_with()
         self.assertEqual(issue.comments, 0)
@@ -374,14 +381,14 @@ class GitLabReadSideWalk(GitLabBase):
         self.assertEqual(self.forge.list_issues()[0].comments, 1)
         self.assertEqual(self.forge.update_issue(issue.number, spec(body=marker_for("A1"))).comments, 1)
 
-    def test_null_bodies_read_as_empty(self):
+    def test_null_bodies_read_as_empty(self) -> None:
         """A forge sends null for an empty body; that is empty text, not a rejected listing."""
         issue = self.forge.create_issue(spec())
         self.fake.add_note(PATH, issue.number, "alice", None)
         self.assertEqual(self.forge.list_issues()[0].body, "")
         self.assertEqual(self.forge.list_comments(issue.number)[0].body, "")
 
-    def test_listing_longer_than_the_page_bound_is_rejected_not_truncated(self):
+    def test_listing_longer_than_the_page_bound_is_rejected_not_truncated(self) -> None:
         """A silently truncated import would drop issues without anyone noticing."""
         issue = self.issue_with()
         self.fake.add_note(PATH, issue.number, "alice", "x")
@@ -392,7 +399,7 @@ class GitLabReadSideWalk(GitLabBase):
             with self.assertRaises(ForgeRejected):
                 self.forge.list_comments(issue.number)
 
-    def test_malformed_json_is_rejected(self):
+    def test_malformed_json_is_rejected(self) -> None:
         """Garbage from the forge must stop the import, never become an empty listing."""
         issue = self.issue_with()
         for call in (
@@ -408,7 +415,7 @@ class GitLabReadSideWalk(GitLabBase):
         with self.assertRaises(ForgeRejected):
             self.forge.list_issues()
 
-    def test_server_errors_are_unavailable(self):
+    def test_server_errors_are_unavailable(self) -> None:
         """An outage must read as retry-later, not as an empty forge."""
         issue = self.issue_with()
         for call in (

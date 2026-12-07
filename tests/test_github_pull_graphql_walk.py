@@ -135,7 +135,8 @@ class GraphqlPullWalk(unittest.TestCase):
         """Prevents the quota check needing a counted call or guessing: GitHub's core figure and reset come from GET /rate_limit."""
         self.fake.core_left, self.fake.core_reset = 77, 1_900_000_123
         budget = self.github.budget()
-        self.assertEqual((budget.remaining, budget.reset, budget.resource), (77, 1_900_000_123.0, "core"))  # type: ignore[union-attr]
+        assert budget is not None
+        self.assertEqual((budget.remaining, budget.reset, budget.resource), (77, 1_900_000_123.0, "core"))
 
     def test_the_branch_protection_lookup_is_made_once_per_branch(self) -> None:
         """Prevents two REST calls (rules and protection) every time a verb asks whether a branch needs status checks."""
@@ -154,6 +155,7 @@ class GraphqlPullWalk(unittest.TestCase):
         self.fake.pulls[c]["state"] = "closed"
         before = len(self.fake.requests)
         stamps = self.github.pull_stamps([a, b, c, 999])
+        assert stamps is not None
         self.assertEqual(self.rest(before), [], self.rest(before))
         self.assertEqual(self.fake.graphql_operations()[-1:], ["PullStamps"])
         self.assertEqual({n: stamp.open for n, stamp in stamps.items()}, {a: True, b: False, c: False})  # 999 is not there

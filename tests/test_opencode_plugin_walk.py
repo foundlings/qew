@@ -78,7 +78,8 @@ class OpencodePluginWalk(unittest.TestCase):
         fake.chmod(fake.stat().st_mode | stat.S_IXUSR)
         self.log = self.work / "qew.log"
 
-    def drive(self, mode: str, path: str = None) -> list:
+    def drive(self, mode: str, path: str | None = None) -> list:
+        assert NODE is not None  # the class is skipped without node
         env = {**os.environ, "QEW_LOG": str(self.log), "PATH": path or f"{self.work / 'bin'}:{os.environ['PATH']}"}
         result = subprocess.run(
             [NODE, str(self.work / "driver.mjs"), str(self.work / "plugin.mjs"), mode],

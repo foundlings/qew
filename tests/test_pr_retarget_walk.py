@@ -14,6 +14,7 @@ from pathlib import Path
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "src"))
 
 from tests.ledger_harness import git
+from qew.mirror_types import MirrorRecord
 from tests.pr_harness import PrWorld
 from qew import pr_links
 
@@ -54,13 +55,13 @@ class RetargetWalk(unittest.TestCase):
         git(self.code, "checkout", "-q", "--detach", self.base)
         return item
 
-    def record(self, item: str) -> dict:
+    def record(self, item: str) -> MirrorRecord:
         return next(m for m in self.w.ledger.load_mirrors(item) if m["kind"] == "pr")
 
     def duplicate_as_hostless(self, item: str, **changes: object) -> None:
         linked = self.record(item)
         key = linked["_target"]
-        record = {
+        record: dict[str, object] = {
             name: linked[name]
             for name in ("forge", "url", "number", "pr_url", "head", "opener", "draft", "state", "synced_at")
         }

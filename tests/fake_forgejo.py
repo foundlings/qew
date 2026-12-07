@@ -108,7 +108,7 @@ class FakeForgejo:
         self.labels[label_id] = name
         return label_id
 
-    def _milestone_json(self, number):
+    def _milestone_json(self, number: int | None) -> dict[str, Any] | None:
         if not number:
             return None
         found = self.milestones[number]
@@ -178,7 +178,7 @@ class FakeForgejo:
 
 def _make_handler(fake: FakeForgejo) -> type:
     class Handler(BaseHTTPRequestHandler):
-        def log_message(self, *_args: Any) -> None:
+        def log_message(self, format: str, *args: Any) -> None:  # noqa: A002 - stdlib signature
             return
 
         def do_GET(self) -> None:

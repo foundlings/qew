@@ -19,7 +19,7 @@ class DeepChainWalk(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
         cls.world = World()
-        entries = [{"ref": "n0", "title": "Link 0"}]
+        entries: list[dict[str, str | list[str]]] = [{"ref": "n0", "title": "Link 0"}]
         entries += [{"ref": f"n{i}", "title": f"Link {i}", "needs": [f"@n{i - 1}"]} for i in range(1, LENGTH)]
         started = time.monotonic()
         result = cls.world.run("create", "--from-file", "-", "--quote", "887: 'file the long chain for the walk'", stdin=jsonl(*entries))

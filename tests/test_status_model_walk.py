@@ -47,7 +47,7 @@ class StatusModelWalk(unittest.TestCase):
         w.run("start", active)
         w.run("start", reviewed)
         Ledger(w.ledger, "TST").write_mirror(
-            reviewed, "forgejo-x-pr-3", {"kind": "pr", "number": 3, "state": "open"}
+            reviewed, "forgejo-x-pr-3", {"forge": "forgejo", "url": "https://x/o/r", "kind": "pr", "number": 3, "state": "open"}
         )
         w.run("start", finished)
         w.run("evidence", finished, "--change", w.commit())
@@ -64,7 +64,7 @@ class StatusModelWalk(unittest.TestCase):
         w = self.world
         item = self.make("--kind", "issue", "--label", "needs:approval", "--quote", QUOTE)
         w.run("start", item)
-        Ledger(w.ledger, "TST").write_mirror(item, "forgejo-x-pr-4", {"kind": "pr", "number": 4})
+        Ledger(w.ledger, "TST").write_mirror(item, "forgejo-x-pr-4", {"forge": "forgejo", "url": "https://x/o/r", "kind": "pr", "number": 4})
         self.assertEqual(self.status(item), "Needs approval")
 
     def test_a_claimed_epic_waiting_on_a_human_projects_to_needs_approval_and_leaves_when_accepted(self) -> None:
@@ -97,7 +97,7 @@ class StatusModelWalk(unittest.TestCase):
         item = self.make("--kind", "issue", "--quote", QUOTE)
         w.run("start", item)
         ledger = Ledger(w.ledger, "TST")
-        ledger.write_mirror(item, "forgejo-x-pr-5", {"kind": "pr", "number": 5, "state": "merged"})
+        ledger.write_mirror(item, "forgejo-x-pr-5", {"forge": "forgejo", "url": "https://x/o/r", "kind": "pr", "number": 5, "state": "merged"})
         self.assertEqual(self.status(item), "In progress")
 
 

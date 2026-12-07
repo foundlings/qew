@@ -6,6 +6,7 @@ Each test is a scenario; its docstring names the failure it prevents.
 import os
 import sys
 import unittest
+from typing import TYPE_CHECKING
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "src"))
 
@@ -16,12 +17,21 @@ from tests.ledger_harness import QUOTE, World
 OFF = "\n[replication]\nauto_forge_sync = false\nauto_push = false\nforge_concurrency = 1\ndivergences = \"report\"\nfetch_interval_s = 0\n"
 
 
-class _Unlink:
+if TYPE_CHECKING:
+    _UnlinkBase = unittest.TestCase
+else:
+    _UnlinkBase = object  # at run time the scenarios are a mixin: only the two forge walks below are test cases
+
+
+class _Unlink(_UnlinkBase):
     fake: FakeGitHub | FakeForgejo
     world: World
     env: dict[str, str]
 
     def blockers(self, title: str) -> list[int]:
+        raise NotImplementedError
+
+    def add_link(self, title: str, blocker: str) -> None:
         raise NotImplementedError
 
     def number(self, title: str) -> int:
@@ -70,11 +80,13 @@ class GitHubUnlinkWalk(_Unlink, unittest.TestCase):
         self.env = {"GITHUB_TOKEN": GITHUB_TOKEN, "QEW_NO_GH_TOKEN": "1"}
 
     def blockers(self, title: str) -> list[int]:
+        assert isinstance(self.fake, FakeGitHub)
         return list(self.fake.issues[self.number(title)]["blocked_by"])
 
     def add_link(self, title: str, blocker: str) -> None:
         self.world.create("--title", blocker, "--quote", QUOTE)
         self.world.run("sync", "--all", env=self.env)
+        assert isinstance(self.fake, FakeGitHub)
         self.fake.issues[self.number(title)]["blocked_by"].append(self.number(blocker))
 
 
@@ -88,11 +100,13 @@ class ForgejoUnlinkWalk(_Unlink, unittest.TestCase):
         self.env = {"FORGEJO_TOKEN": FORGEJO_TOKEN}
 
     def blockers(self, title: str) -> list[int]:
+        assert isinstance(self.fake, FakeForgejo)
         return list(self.fake.dependencies.get(self.number(title), []))
 
     def add_link(self, title: str, blocker: str) -> None:
         self.world.create("--title", blocker, "--quote", QUOTE)
         self.world.run("sync", "--all", env=self.env)
+        assert isinstance(self.fake, FakeForgejo)
         self.fake.dependencies.setdefault(self.number(title), []).append(self.number(blocker))
 
 

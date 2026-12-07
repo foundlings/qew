@@ -2,13 +2,14 @@
 """Upload Qew release files through GitHub CLI."""
 
 import argparse
+from collections.abc import Mapping
 import os
 import subprocess
 import sys
 from urllib.parse import urlsplit
 
 
-def github_host(environment: dict) -> str:
+def github_host(environment: Mapping[str, str]) -> str:
     server_url = environment.get("GITHUB_SERVER_URL", "")
     parsed = urlsplit(server_url)
     if (

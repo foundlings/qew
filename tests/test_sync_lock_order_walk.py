@@ -5,15 +5,43 @@ then waits for the worker, and the worker waits for them), and a push over the n
 Seen live: detached syncs held `push.lock` for 30 minutes while 11 writers queued.
 """
 
-from contextlib import contextmanager
+from contextlib import AbstractContextManager, contextmanager
 import tempfile
 import unittest
-from collections.abc import Iterator
+from typing import override
+from collections.abc import Generator
 from pathlib import Path
-from types import SimpleNamespace
 from unittest import mock
 
 from qew import replication
+from qew.ledger_config import Config, Replication
+from qew.ledger_repo import LedgerRepo
+
+
+class StubRepo(LedgerRepo):
+    """A ledger repo whose fetch and push only record that they were called."""
+
+    def __init__(self, path: Path, log: list[str]) -> None:
+        super().__init__(path)
+        self.log = log
+        self.vcs = "jj"
+
+    @override
+    def exclude_cache(self) -> None:
+        return None
+
+    @override
+    def fetch_merge(self, timeout: float) -> str:
+        return ""
+
+    @override
+    def unpushed(self) -> int:
+        return 1
+
+    @override
+    def push(self, timeout: float) -> str:
+        self.log.append("push")
+        return "ok"
 
 
 class SyncLockOrderWalk(unittest.TestCase):
@@ -21,22 +49,19 @@ class SyncLockOrderWalk(unittest.TestCase):
         self.log: list[str] = []
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
-        replicate = SimpleNamespace(timeout_s=1.0)
-        self.config = SimpleNamespace(replication=replicate, ledger_path=Path(temporary.name))
-        self.repo = SimpleNamespace(
-            exclude_cache=lambda: None, fetch_merge=lambda _t: "", unpushed=lambda: 1, vcs="jj",
-            push=lambda _t: self.log.append("push"),
-        )
+        root = Path(temporary.name)
+        self.config = Config(root=root, ledger_path=root, prefix="", target="", mirrors=(), replication=Replication(timeout_s=1.0))
+        self.repo = StubRepo(root, self.log)
 
     @contextmanager
-    def fake_lock(self, _config: object, name: str = "lock", verb: str = "", wait_s: float | None = None) -> Iterator[None]:
+    def fake_lock(self, _config: object, name: str = "lock", verb: str = "", wait_s: float | None = None) -> Generator[None]:
         self.log.append(f"+{name}")
         try:
             yield
         finally:
             self.log.append(f"-{name}")
 
-    def patched(self) -> object:
+    def patched(self) -> AbstractContextManager[object]:
         stack = mock.patch.multiple(
             replication, _lock=self.fake_lock, _recover=lambda *_a, **_k: None, _commit=lambda *_a, **_k: self.log.append("commit"),
         )
@@ -46,7 +71,7 @@ class SyncLockOrderWalk(unittest.TestCase):
         """Prevents the worker sitting on push.lock while it waits for lock, and a network push inside the write lock."""
         with self.patched(), mock.patch.object(replication.ledger_store, "journal_take", return_value=[("f", "events/x")]), \
                 mock.patch.object(replication.ledger_store, "journal_start"), mock.patch.object(replication.op_gc, "start"):
-            session = replication._sync_session(self.config, self.repo, True, True, False)  # type: ignore[arg-type]
+            session = replication._sync_session(self.config, self.repo, True, True, False)
             next(session)
             with self.assertRaises(StopIteration):
                 next(session)
@@ -57,7 +82,7 @@ class SyncLockOrderWalk(unittest.TestCase):
     def test_a_checkpoint_takes_lock_before_push_lock(self) -> None:
         """Prevents the same wait amplification at each checkpoint commit."""
         entries = [("f", f"events/{n}") for n in range(replication.CHECKPOINT_EVERY)]
-        replication._ACTIVE = (self.config, self.repo, True, True)  # type: ignore[assignment]
+        replication._ACTIVE = (self.config, self.repo, True, True)
         self.addCleanup(setattr, replication, "_ACTIVE", None)
         with self.patched(), mock.patch.object(replication.ledger_store, "journal_take", return_value=entries), \
                 mock.patch.object(replication.ledger_store, "journal_start"):

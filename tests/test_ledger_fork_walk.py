@@ -9,6 +9,7 @@ import subprocess
 import sys
 import tomllib
 import unittest
+from pathlib import Path
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "src"))
 
@@ -34,10 +35,10 @@ class LedgerForkWalk(unittest.TestCase):
         self.fork_remote = self.world.base / "fork.git"
         git(self.world.base, "init", "-q", "--bare", "-b", "main", str(self.fork_remote))
 
-    def fork(self, *extra: str):
+    def fork(self, *extra: str) -> subprocess.CompletedProcess[str]:
         return self.world.run("ledger", "fork", "--to", str(self.fork_remote), *extra)
 
-    def clone(self) -> World:
+    def clone(self) -> Path:
         target = self.world.base / "fork-clone"
         git(self.world.base, "clone", "-q", str(self.fork_remote), str(target))
         return target

@@ -7,6 +7,7 @@ clean, a tag whose version does not match the package, and a movable tag name us
 import os
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 import unittest
 
@@ -33,9 +34,9 @@ class ReleaseCheckWalk(unittest.TestCase):
         git(self.root, "commit", "-q", "-m", "release commit")
         self.sha = git(self.root, "rev-parse", "HEAD")
 
-    def check(self, tag: str = "v1.2.3", sha: str = None) -> subprocess.CompletedProcess:
+    def check(self, tag: str = "v1.2.3", sha: str | None = None) -> subprocess.CompletedProcess:
         return subprocess.run(
-            [os.sys.executable, str(COMMAND), "check", "--root", str(self.root), "--tag", tag,
+            [sys.executable, str(COMMAND), "check", "--root", str(self.root), "--tag", tag,
              "--source-sha", sha or self.sha],
             capture_output=True, text=True, check=False, timeout=60)
 
@@ -60,7 +61,7 @@ class ReleaseCheckWalk(unittest.TestCase):
     def test_a_version_that_does_not_match_the_tag_fails_before_any_build(self) -> None:
         """A wrong tag must stop the release before artifacts exist."""
         result = subprocess.run(
-            [os.sys.executable, str(COMMAND), "build", "--root", str(self.root), "--tag", "v9.9.9",
+            [sys.executable, str(COMMAND), "build", "--root", str(self.root), "--tag", "v9.9.9",
              "--source-sha", self.sha, "--out", str(self.root / "out")],
             capture_output=True, text=True, check=False, timeout=60)
         self.assertEqual(result.returncode, 2)

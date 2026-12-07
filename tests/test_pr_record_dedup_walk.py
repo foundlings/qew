@@ -20,7 +20,7 @@ class DuplicateRecordWalk(unittest.TestCase):
         self.w.forge.edit_pull(1, head_sha=self.head)
         linked = next(mirror for mirror in self.w.ledger.load_mirrors(self.item) if mirror["kind"] == "pr")
         self.target = linked["_target"]
-        hostless = {
+        hostless: dict[str, object] = {
             name: linked[name]
             for name in ("forge", "url", "number", "pr_url", "head", "opener", "draft", "state", "synced_at")
         }

@@ -12,6 +12,7 @@ import unittest
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "src"))
 
 from tests.lifecycle_support import event_types
+from qew.mirror_types import updated
 from tests.pr_harness import PrWorld
 
 
@@ -48,7 +49,7 @@ class LandReportWalk(unittest.TestCase):
         stem = next((self.w.world.home("mirrors", self.item)).glob("*-pr-1.json")).stem
         record = next(m for m in self.w.ledger.load_mirrors(self.item) if m["_target"] == stem)
         covered = record.get("items", [self.item])
-        self.w.ledger.write_mirror(self.item, stem, {"items": sorted({*covered, item})})
+        self.w.ledger.write_mirror(self.item, stem, updated(record, items=sorted({*covered, item})))
 
     def test_a_held_item_is_reported_with_the_take_over_command(self) -> None:
         """Prevents automation silently taking over a teammate's claim."""

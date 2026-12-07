@@ -57,13 +57,19 @@ class ProgressTreeWalk(unittest.TestCase):
         self.assertFalse(any(c in line for line in plain for c in "├└│…\x1b"))
         self.assertEqual(json.loads(self.world.run("progress", self.root, "--json").stdout)["percent"], 66)
 
+    @staticmethod
+    def guide_start(row: str) -> int:
+        found = re.search(r"[├└]─|\S", row[25:])
+        assert found is not None, row
+        return found.start()
+
     def test_numbers_form_a_fixed_left_column_so_bars_line_up_whatever_the_title(self) -> None:
         """Every row starts with bar, percent and done/total; the guides and ids come after, in one column across rows."""
         rows = self.tree("--epics-only")
         self.assertEqual(len(rows), 4)
         self.assertEqual({row.index("[") for row in rows}, {0})
         self.assertEqual({row.index("]") for row in rows}, {11})
-        self.assertEqual(len({re.search(r"[├└]─|\S", row[25:]).start() for row in rows[1:]}), 1)
+        self.assertEqual(len({self.guide_start(row) for row in rows[1:]}), 1)
         self.assertTrue(rows[0].startswith("[######----]  66%"), rows[0])
         self.assertIn(self.root, rows[0])
 
