@@ -115,8 +115,12 @@ CLOSE_REASONS: tuple[str, ...] = get_args(CloseReason.__value__)
 def close_reason_of(value: object) -> CloseReason:
     """The reason a forge or a cache named, or "" for anything this version does not know."""
     match value:
-        case "completed" | "not_planned" | "duplicate":
-            return value
+        case "completed":
+            return "completed"
+        case "not_planned":
+            return "not_planned"
+        case "duplicate":
+            return "duplicate"
         case _:
             return ""
 

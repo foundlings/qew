@@ -9,7 +9,7 @@ from pathlib import Path
 import secrets
 import stat
 from typing import Any
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Generator, Sequence
 
 from qew.errors import QewError
 
@@ -125,7 +125,7 @@ def _parent_directory(
     relative: Sequence[str],
     *,
     create: bool,
-) -> Iterator[tuple[int, str]]:
+) -> Generator[tuple[int, str]]:
     parts = _relative_parts(relative)
     flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
     if root.is_symlink():
@@ -171,7 +171,7 @@ def _relative_parts(relative: Sequence[str]) -> tuple[str, ...]:
         raise QewError("configuration path must not be empty", 2)
     for component in parts:
         if (
-            not isinstance(component, str)  # type: ignore[redundant-expr]  # runtime guard for non-str callers
+            not isinstance(component, str)  # runtime guard for non-str callers
             or not component
             or component in (".", "..")
             or os.sep in component

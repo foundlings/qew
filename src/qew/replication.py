@@ -15,7 +15,7 @@ import os
 import sys
 import time
 from typing import Any
-from collections.abc import Callable, Iterable, Iterator
+from collections.abc import Callable, Generator, Iterable, Iterator
 
 from qew import claim_authority, filelock, ledger_config, ledger_layout, ledger_store, op_gc, trace
 from qew.errors import QewError
@@ -148,7 +148,7 @@ def lock_wait(config: Config) -> float:
 
 
 @contextmanager
-def _lock(config: Config, name: str = "lock", verb: str = "", wait_s: float | None = None, urgent: bool = False) -> Iterator[None]:
+def _lock(config: Config, name: str = "lock", verb: str = "", wait_s: float | None = None, urgent: bool = False) -> Generator[None]:
     """The write lock (`lock`), or the push lock (`push.lock`): held by a write while its worker starts and its push runs,
     so the worker commits its mirror files only after that push is done. A kernel lock (see filelock): a dead holder
     frees it, and the file left behind is inert."""
@@ -178,14 +178,14 @@ _HOLDING = False  # this process runs inside a write session that holds the ledg
 
 
 @contextmanager
-def session(arguments: argparse.Namespace) -> Iterator[None]:
+def session(arguments: argparse.Namespace) -> Generator[None]:
     verb = verb_for(arguments)
     with _session(arguments, verb, arm=True):
         yield
 
 
 @contextmanager
-def section(verb: str) -> Iterator[None]:
+def section(verb: str) -> Generator[None]:
     """A short write session inside a command that does its slow work first (the pr verbs ask the forge, then record the result):
     the ledger lock, the fetch, the commit and the push cover only the block. Inside a session that already holds the lock
     (`qew land` runs a merge) it adds nothing."""
@@ -197,7 +197,7 @@ def section(verb: str) -> Iterator[None]:
 
 
 @contextmanager
-def _session(arguments: argparse.Namespace, verb: str | None, arm: bool) -> Iterator[None]:
+def _session(arguments: argparse.Namespace, verb: str | None, arm: bool) -> Generator[None]:
     global _HOLDING
     if arm:
         _arm_miss_pull(arguments, held=verb is not None)

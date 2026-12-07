@@ -6,7 +6,7 @@ from contextlib import contextmanager
 import os
 import re
 from pathlib import Path
-from collections.abc import Iterator
+from collections.abc import Generator
 import re
 import tomllib
 from typing import cast
@@ -358,7 +358,7 @@ _old_layout_allowed = False
 
 
 @contextmanager
-def old_layout_allowed(allowed: bool) -> Iterator[None]:
+def old_layout_allowed(allowed: bool) -> Generator[None]:
     """Let `load` accept a ledger of an older layout (only `qew migrate-layout` does, to migrate it)."""
     global _old_layout_allowed
     previous, _old_layout_allowed = _old_layout_allowed, allowed

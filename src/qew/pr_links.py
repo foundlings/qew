@@ -61,14 +61,26 @@ def _events(ledger: Ledger, key: str) -> list[tuple[str, dict[str, object]]]:
     return found
 
 
+def _role(value: object) -> Role | None:
+    match value:
+        case "closes":
+            return "closes"
+        case "remains":
+            return "remains"
+        case "related":
+            return "related"
+        case _:
+            return None
+
+
 def load(ledger: Ledger, key: str) -> Declaration:
     """The declaration of the pull request recorded as `key` (an empty one when nothing was declared)."""
     roles: dict[str, Role] = {}
     no_item: str | None = None
     for name, event in _events(ledger, key):
         kind, item_id, role, reason = event["type"], event.get("item"), event.get("role"), event.get("reason")
-        if kind == "link" and isinstance(item_id, str) and role in ROLES:
-            roles[item_id] = role
+        if kind == "link" and isinstance(item_id, str) and (declared := _role(role)) is not None:
+            roles[item_id] = declared
             no_item = None
         elif kind == "unlink" and isinstance(item_id, str):
             roles.pop(item_id, None)

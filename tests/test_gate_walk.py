@@ -99,7 +99,7 @@ class GateChangedWalk(unittest.TestCase):
         self.assertNotIn("src/qew/staged_start.py", ran)  # imported by cmd_claim, so its module body runs in every `start`, but only `--needs-on` runs a function of it
 
     def test_scripts_are_linted_but_not_type_checked_strictly_when_named(self) -> None:
-        """Prevents the scoped check failing on scripts the default check never held to mypy --strict."""
+        """Prevents the scoped check failing on scripts the default check never held to the strict check."""
         done = subprocess.run([sys.executable, str(ROOT / "scripts" / "typecheck.py"), "scripts/measure_reads.py"], cwd=ROOT,
                               capture_output=True, text=True, check=False)
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr)

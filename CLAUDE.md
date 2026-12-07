@@ -43,7 +43,7 @@ Qew is a small Python CLI managing offline-first, file-based work ledgers and mi
   Typed errors (`QewError`, `ForgeError` subclasses); never swallow an error into a default value. The one
   exception is agent hook events, which must not break a session (see `docs/specs/hooks.md`).
 - Qew relies on typing: every function is fully type-hinted in Python 3.15 style and `python3 scripts/typecheck.py`
-  (mypy --strict plus ruff, pinned in requirements/typecheck.txt, dev-only) is part of the gate and the tests; any
+  (ty plus ruff, pinned in requirements/typecheck.txt, dev-only) is part of the gate and the tests; any
   finding fails them. Required forms: `X | None`, built-in generics, `type` aliases, `@override` on every override,
   `Self` for methods that return their own class, `Literal` for closed string sets, `TypedDict` for JSON shapes with
   fixed keys (`dict[str, Any]` only where the keys are open). `Optional`, `Union`, `List`, `Dict`, `Tuple`, `Set`

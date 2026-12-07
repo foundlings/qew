@@ -1,7 +1,7 @@
 # Releases
 
 - No GitHub workflows: there is no CI and no release automation on the forge. Verification is local:
-  `python3 scripts/gate.py` (mypy strict and ruff, then every walk in parallel; `python3 -m unittest discover -s tests` is the
+  `python3 scripts/gate.py` (ty and ruff, then every walk in parallel; `python3 -m unittest discover -s tests` is the
   serial equivalent) must pass before any push or release.
 - Every release updates the specs: before tagging, reread `docs/specs/` and the README for what the release changed (commands, flags,
   defaults, schema, requirements, the release steps below) and fix whatever disagrees. A release with a stale spec is not done.

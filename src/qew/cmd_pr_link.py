@@ -78,7 +78,7 @@ def _wanted(ledger: Ledger, snapshot: Snapshot, arguments: argparse.Namespace) -
         for item_id in _items(ledger, snapshot, values):
             if item_id in wanted:
                 raise QewError(f"{item_id} is named under two roles ({wanted[item_id]} and {role}); an item has one role per pull request", 2)
-            wanted[item_id] = role  # type: ignore[assignment]  # the loop's role names are the Role literals
+            wanted[item_id] = role  # the loop's role names are the Role literals
     return wanted
 
 

@@ -1,6 +1,6 @@
 """Qew relies on typing: the type checker is part of the tests, and it rejects untyped code.
 
-Each test is a scenario; its docstring names the failure it prevents. The checker is mypy --strict on Python 3.15,
+Each test is a scenario; its docstring names the failure it prevents. The checker is ty (strict rules in pyproject.toml) plus ruff annotation rules on Python 3.15,
 run by scripts/typecheck.py from a pinned developer environment (`python3 scripts/typecheck.py --setup`).
 """
 
@@ -30,13 +30,13 @@ class TypecheckWalk(unittest.TestCase):
         """Prevents untyped code slipping in: a missing annotation is an error, not a warning."""
         result = check(self.source("def add(a, b):\n    return a + b\n"))
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
-        self.assertIn("no-untyped-def", result.stdout)
+        self.assertIn("ANN001", result.stdout)
 
     def test_an_implicit_any_in_a_signature_is_an_error(self) -> None:
         """Prevents a bare `list` or `dict` (implicit Any) passing as typed."""
         result = check(self.source("def first(items: list) -> int:\n    return 0\n"))
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
-        self.assertIn("type-arg", result.stdout)
+        self.assertIn("missing-type-argument", result.stdout)
 
     def test_an_annotated_function_passes(self) -> None:
         """Prevents the check rejecting correct, typed code."""
@@ -57,7 +57,7 @@ class TypecheckWalk(unittest.TestCase):
         text = "class Base:\n    def go(self) -> int:\n        return 1\n\n\nclass Child(Base):\n    def go(self) -> int:\n        return 2\n"
         result = check(self.source(text))
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
-        self.assertIn("explicit-override", result.stdout)
+        self.assertIn("missing-override-decorator", result.stdout)
         fixed = text.replace("class Child(Base):\n    def go", "class Child(Base):\n    @override\n    def go").replace("class Base:", "from typing import override\n\n\nclass Base:", 1)
         self.assertEqual(check(self.source(fixed)).returncode, 0)
 
@@ -67,7 +67,7 @@ class TypecheckWalk(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
     def test_the_whole_package_is_clean(self) -> None:
-        """Prevents a type error landing in src/qew: the package passes mypy --strict with no findings."""
+        """Prevents a type error landing in src/qew: the package passes ty and ruff with no findings."""
         result = check()
         self.assertEqual(result.returncode, 0, result.stdout[-3000:] + result.stderr)
 

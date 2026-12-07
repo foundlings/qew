@@ -83,7 +83,7 @@ def sync_target(ledger: Ledger, target: Target, config: Config, only: None | str
         target.forge.adopt_board_layout(board, cached_layout)
     placements = _listing(target, report, board) if board is not None and chosen is None else None
     if report.stopped:
-        return report  # type: ignore[unreachable]  # `_listing` sets it; mypy keeps the earlier narrowing
+        return report  # `_listing` sets it
     if board is not None and chosen is None and isinstance(target.mirror.options.get("project_fields"), dict):
         try:
             target = replace(target, card_fields={n: dict(v) for n, v in target.forge.read_board_fields(board).items()})

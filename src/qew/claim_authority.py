@@ -18,7 +18,7 @@ from qew.ledger_repo import LedgerRepo
 from qew.ledger_store import Ledger, Snapshot
 
 _MARK = re.compile(r"<!-- qew:(claim|release) ([A-Za-z0-9._-]+)(?: (\S+) (\S+))? -->")
-DRY_RUN = False  # a dry run reads the primary and never writes it
+DRY_RUN: bool = False  # a dry run reads the primary and never writes it
 POSTED: list[str] = []  # items whose won claim this command put on the primary: withdrawn if the command's ledger writes are undone
 PENDING: list[tuple[str, str]] = []  # (item id, claimed event id) awaiting the ledger remote's verdict; one command may claim several
 

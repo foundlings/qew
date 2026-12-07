@@ -270,7 +270,8 @@ def _pull_item(ledger: Ledger, snapshot: Snapshot, target: Target, report: PullR
     record = _record(ledger, item_id, target.slug)
     seen = record.get("seen")
     if seen is not None:  # baselines written before a prefix became managed may still hold such labels
-        seen = {**seen, "labels": sync_plan.user_labels(seen.get("labels", []))}
+        seen = seen.copy()
+        seen["labels"] = sync_plan.user_labels(seen.get("labels", []))
     item = snapshot.items[item_id]
     if issue is None:
         _diverge(ledger, snapshot, target, report, item_id, record["number"], "exists", "missing", "present")
@@ -431,7 +432,9 @@ def _import_issue(ledger: Ledger, snapshot: Snapshot, target: Target, report: Pu
     _record_timeline(ledger, target, item_id, issue.number)
     _record_body_history(ledger, target, item_id, issue)
     seen = sync_plan.seen_of(issue, [])
-    seen = {**seen, "title": item.title, "body": item.body.strip(), "labels": labels}
+    seen["title"] = item.title
+    seen["body"] = item.body.strip()
+    seen["labels"] = labels
     ledger.write_mirror(item_id, target.slug, {
         "forge": target.mirror.forge, "url": target.mirror.repo, "kind": "issue", "number": issue.number,
         "node_id": issue.node_id, "issue_url": issue.url, "synced_at": now(),

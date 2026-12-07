@@ -10,7 +10,7 @@ from pathlib import Path
 import subprocess
 import sys
 import time
-from collections.abc import Callable, Iterable, Iterator
+from collections.abc import Callable, Generator, Iterable
 from contextlib import AbstractContextManager, contextmanager
 
 from qew import filelock, trace
@@ -42,7 +42,7 @@ def worker_running(config: Config) -> bool:
 
 
 @contextmanager
-def take(config: Config) -> Iterator[None]:
+def take(config: Config) -> Generator[None]:
     """Become the worker: hold sync.lock for the whole session, before any other lock is touched. Raises LockTimeout at once
     when another worker holds it, so a loser never queues for the ledger write lock."""
     global HELD

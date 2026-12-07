@@ -6,7 +6,7 @@ Anything the journal does not explain (a new or removed item, a renamed id, a pa
 full rebuild; the result is always what a full build would return.
 """
 
-from collections.abc import Iterator, Sequence
+from collections.abc import Generator, Sequence
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -18,7 +18,7 @@ _HELD: Held | None = None
 
 
 @contextmanager
-def reusing() -> Iterator[None]:
+def reusing() -> Generator[None]:
     global _HELD
     _HELD = {}
     try:

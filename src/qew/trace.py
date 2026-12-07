@@ -4,10 +4,11 @@ A diagnostic only: it never changes behavior and prints nothing unless the varia
 """
 
 from contextlib import contextmanager
+from functools import wraps
 import os
 import sys
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Generator
 
 _START = time.perf_counter()
 
@@ -22,7 +23,7 @@ def note(label: str, seconds: float) -> None:
 
 
 @contextmanager
-def phase(label: str) -> Iterator[None]:
+def phase(label: str) -> Generator[None]:
     begun = time.perf_counter()
     try:
         yield
@@ -37,10 +38,9 @@ def http(method: str, url: str, status: object, seconds: float) -> None:
 def traced[**P, R](label: str) -> Callable[[Callable[P, R]], Callable[P, R]]:
     """Decorator: time the call under `label` when tracing."""
     def wrap(function: Callable[P, R]) -> Callable[P, R]:
+        @wraps(function)
         def timed(*args: P.args, **kwargs: P.kwargs) -> R:
             with phase(label):
                 return function(*args, **kwargs)
-        timed.__name__ = function.__name__
-        timed.__doc__ = function.__doc__
         return timed
     return wrap

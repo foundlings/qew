@@ -26,10 +26,10 @@ SCHEMA_VERSION = 1
 class Unioned(TypedDict):
     """What the pull requests being merged together close, leave open and relate to; rows are `{item, pr}` plus `why` or `reason`."""
 
-    closes: list[dict[str, object]]
-    remains: list[dict[str, object]]
-    related: list[dict[str, object]]
-    no_item: list[dict[str, object]]
+    closes: list[dict[str, str | int]]
+    remains: list[dict[str, str | int]]
+    related: list[dict[str, str | int]]
+    no_item: list[dict[str, str | int]]
     undeclared: list[int]
 
 

@@ -1,7 +1,7 @@
 """Per-command remote selection, inherited by Qew's sync workers without editing VCS configuration."""
 
 import argparse
-from collections.abc import Iterator
+from collections.abc import Generator
 from contextlib import contextmanager
 import os
 import re
@@ -31,7 +31,7 @@ def register(parser: argparse.ArgumentParser) -> None:
 
 
 @contextmanager
-def session(arguments: argparse.Namespace) -> Iterator[None]:
+def session(arguments: argparse.Namespace) -> Generator[None]:
     """Keep process-local overrides scoped; subprocess workers inherit the chosen remote."""
     previous = {key: os.environ.get(key) for key in ("QEW_REMOTE", "QEW_LEDGER_REMOTE")}
     try:

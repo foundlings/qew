@@ -13,7 +13,7 @@ import os
 import re
 import sys
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Generator
 from concurrent.futures import ThreadPoolExecutor
 
 from qew import code_vcs, pr_budget, cmd_claim, cmd_pr_link, pr_links, pr_projection, ledger_graph, sync_plan, branch_cleanup, pr_adopt, forge_registry, ledger_config, pr_body, pr_checklist, pr_gate, pr_record, pr_unticked, replication, untrusted_text, vcs
@@ -276,7 +276,7 @@ def _report_check(arguments: argparse.Namespace, refusals: list[QewError]) -> bo
 # -- shared plumbing ---------------------------------------------------------------
 
 @contextmanager
-def forge_errors(target: str) -> Iterator[None]:
+def forge_errors(target: str) -> Generator[None]:
     """A forge failure is one stderr line naming the target, exit 1; never a traceback."""
     try:
         yield

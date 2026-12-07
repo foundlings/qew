@@ -9,6 +9,7 @@ from qew import code_vcs
 from qew.code_vcs import Landing
 from qew.errors import QewError
 from qew.ledger_config import Config
+from qew.ledger_event import Event
 from qew.ledger_store import Snapshot
 
 
@@ -26,6 +27,6 @@ def verify(config: Config, snapshot: Snapshot, item_id: str, branch: str, unmet:
                        f"(record it with qew evidence NEED --change CHANGE, or wait for it to complete)", 2)
 
 
-def _on_branch(config: Config, kind: str, event: object, branch: str) -> bool:
-    changes = event.get("change_ids")  # type: ignore[attr-defined]
+def _on_branch(config: Config, kind: str, event: Event, branch: str) -> bool:
+    changes = event.get("change_ids")
     return bool(changes) and all(code_vcs.landing(config.root, kind, change, branch)[0] == Landing.LANDED for change in changes)

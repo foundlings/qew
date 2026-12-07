@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""Type-check Qew with mypy --strict and enforce modern typing with ruff, on Python 3.15; exit status 1 on any finding.
+"""Type-check Qew with ty and enforce annotations and modern typing with ruff, on Python 3.15; exit status 1 on any finding.
 
     python3 scripts/typecheck.py [--setup] [PATH ...]
 
 The checker is a developer tool in `.venv-typecheck/` (pinned in requirements/typecheck.txt), never a runtime
-dependency. `--setup` only creates or refreshes that environment. Without PATH it checks `src/qew` (mypy) and
-`src/qew` plus `scripts` (ruff: built-in generics, `X | None`, no deprecated typing imports, no unused imports).
+dependency. `--setup` only creates or refreshes that environment. Without PATH it checks `src/qew` (ty, with the strict rules named in pyproject.toml) and
+`src/qew` plus `scripts` (ruff: built-in generics, `X | None`, no deprecated typing imports, no unused imports; `src/qew` also
+needs every signature annotated).
 A missing checker or interpreter is an error, never a skipped check.
 """
 
@@ -51,21 +52,21 @@ def ensure_environment() -> Path:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--setup", action="store_true", help="only create or refresh the checker environment")
-    parser.add_argument("--config", default=str(ROOT / "pyproject.toml"), help="mypy configuration file")
+    parser.add_argument("--config", default=str(ROOT / "pyproject.toml"), help="ty and ruff configuration file")
     parser.add_argument("paths", nargs="*", help="files or directories to check (default src/qew)")
     arguments = parser.parse_args()
     interpreter = ensure_environment()
     if arguments.setup:
         return 0
-    # The scripts are linted, never held to mypy --strict (a default run does not): a named script goes to ruff alone.
+    # The scripts are linted, never held to the strict check (a default run does not): a named script goes to ruff alone.
     checked = [path for path in arguments.paths if not (ROOT / path).resolve().is_relative_to(ROOT / "scripts")]
     if arguments.paths and not checked:
-        mypy = subprocess.CompletedProcess([], 0)
+        checker = subprocess.CompletedProcess([], 0)
     else:
-        mypy = subprocess.run([str(interpreter), "-m", "mypy", "--config-file", arguments.config, *checked], cwd=ROOT, check=False)
+        checker = subprocess.run([str(VENV / "bin" / "ty"), "check", "--error-on-warning", *checked], cwd=ROOT, check=False)
     ruff_paths = arguments.paths or ["src/qew", "scripts"]
     ruff = subprocess.run([str(VENV / "bin" / "ruff"), "check", "--config", arguments.config, "--no-cache", *ruff_paths], cwd=ROOT, check=False)
-    return 1 if mypy.returncode or ruff.returncode else 0
+    return 1 if checker.returncode or ruff.returncode else 0
 
 
 if __name__ == "__main__":

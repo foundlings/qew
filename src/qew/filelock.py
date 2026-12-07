@@ -16,7 +16,7 @@ import threading
 import time
 from types import ModuleType
 from typing import Any
-from collections.abc import Iterator
+from collections.abc import Generator
 
 from qew import trace
 from qew.errors import QewError
@@ -119,7 +119,7 @@ SHORT_POLL_S = 0.001
 
 
 @contextmanager
-def short(path: Path, wait_s: float, what: str = "the file") -> Iterator[None]:
+def short(path: Path, wait_s: float, what: str = "the file") -> Generator[None]:
     """A lock for a section of microseconds (an append, a rename): asked for again every millisecond, with none of `hold`'s queue of
     waiters, markers and backoff, which are made for holds of seconds. A holder that dies frees it, as with `hold`."""
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -211,7 +211,7 @@ def ahead(path: Path, arrival_ns: int, mine: Path | None = None) -> int:
 
 @contextmanager
 def hold(path: Path, verb: str = "", who: str = "", wait_s: float = DEFAULT_WAIT_S, what: str = "the ledger",
-         polite: bool = False, urgent: bool = False) -> Iterator[None]:
+         polite: bool = False, urgent: bool = False) -> Generator[None]:
     """Hold the lock at `path` for the block; wait up to `wait_s` seconds with backoff and jitter, then raise LockTimeout.
 
     A waiter leaves a marker beside the lock and goes after the waiters that arrived before it (at most DEFER_MAX_S; dead

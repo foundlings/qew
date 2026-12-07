@@ -208,8 +208,9 @@ def blocked(snapshot: Snapshot, as_json: bool, with_chains: bool = False) -> Non
             for i in ids
         ]
         for row in rows:
-            if row["id"] in found:
-                chain = found[row["id"]]
+            row_id = row["id"]
+            if isinstance(row_id, str) and row_id in found:
+                chain = found[row_id]
                 row["chain"] = chain
                 row["root"] = {"id": chain[-1], "state": blocked_chains.root_state(snapshot, chain[-1])}
         print(readfmt.envelope(rows, len(rows), False))

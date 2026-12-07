@@ -401,11 +401,11 @@ class Ledger:
                     built.append(self._build(False))
                 return built[0]
 
-            items = AdaptiveMap(ids, {}, {item_id: (lambda item_id=item_id: one(item_id)[0]) for item_id in ids},  # type: ignore[misc]  # bound per item
+            items = AdaptiveMap(ids, {}, {item_id: (lambda item_id=item_id: one(item_id)[0]) for item_id in ids},  # bound per item
                                 lambda: everything().items, ADAPT_AFTER)
-            events = AdaptiveMap(ids, {}, {item_id: (lambda item_id=item_id: one(item_id)[1]) for item_id in ids},  # type: ignore[misc]  # bound per item
+            events = AdaptiveMap(ids, {}, {item_id: (lambda item_id=item_id: one(item_id)[1]) for item_id in ids},  # bound per item
                                  lambda: everything().events, ADAPT_AFTER)
-            folds = AdaptiveMap(ids, {}, {item_id: (lambda item_id=item_id: one(item_id)[2]) for item_id in ids},  # type: ignore[misc]  # bound per item
+            folds = AdaptiveMap(ids, {}, {item_id: (lambda item_id=item_id: one(item_id)[2]) for item_id in ids},  # bound per item
                                 lambda: everything().folds, ADAPT_AFTER)
             store = self.path / ".qew" if (self.path / ".qew").is_dir() and snapshot_cache.enabled() else None
             index = ledger_index.Lazy(lambda: ledger_index.current(
@@ -451,8 +451,8 @@ class Ledger:
             if all(home in files.trusted for home in homes):
                 # the cache validated these events when they entered it: only the edge events make the needs, the rest waits for a reader
                 needs = needs_after(raw.needs, self._edge_events(homes, files.rows, files.trusted))
-                later_events[item_id] = lambda item_id=item_id, homes=homes: self._events_of(item_id, homes, files.rows, files.trusted)  # type: ignore[misc]  # bound per item
-                later_folds[item_id] = lambda item_id=item_id: fold(cast(LazyMap[list[Event]], event_map)[item_id])  # type: ignore[misc]  # bound per item
+                later_events[item_id] = lambda item_id=item_id, homes=homes: self._events_of(item_id, homes, files.rows, files.trusted)  # bound per item
+                later_folds[item_id] = lambda item_id=item_id: fold(cast(LazyMap[list[Event]], event_map)[item_id])  # bound per item
             else:
                 events[item_id] = self._events_of(item_id, homes, files.rows, files.trusted)
                 needs = needs_after(raw.needs, events[item_id])
