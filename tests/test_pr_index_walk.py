@@ -49,7 +49,7 @@ class IndexWalk(unittest.TestCase):
     def test_ledger_only_check_loads_each_pull_request_host_a_bounded_number_of_times(self) -> None:
         """Prevents the per-pull-request rescan that made a 26-PR union take 373 s: no item's mirrors are loaded once per number,
         and items that host no pull request are never loaded at all."""
-        six = self.loads("pr", "merge", *map(str, self.numbers), "--check", "--ledger-only", forge=cast(MemoryForge, NoForge()))
+        six = self.loads("pr", "merge", *map(str, self.numbers), "--check", "--ledger-only", forge=NoForge())
         self.assertLessEqual(max(six.values()), 3, six)
         self.assertEqual([n for n in six if n in self.fillers], [], "an item that hosts no pull request had its mirrors loaded")
 

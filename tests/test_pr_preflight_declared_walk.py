@@ -32,7 +32,7 @@ class DeclaredPreflightWalk(unittest.TestCase):
 
     def check(self, *numbers: int, json_out: bool = False):
         argv = ["pr", "merge", *map(str, numbers), "--check", "--ledger-only", *(["--json"] if json_out else [])]
-        return self.w.qew(*argv, forge=cast(MemoryForge, NoForge()))
+        return self.w.qew(*argv, forge=NoForge())
 
     def refusals(self, *numbers: int) -> list[dict]:
         return json.loads(self.check(*numbers, json_out=True).out)["refusals"]

@@ -15,10 +15,16 @@ from tests.memory_forge import MemoryForge
 from tests.pr_harness import PrWorld, Run
 
 
-class NoForge:
+class NoForge(MemoryForge):
     """A forge that fails the test on any use: the preflight must work with none reachable."""
 
-    def __getattr__(self, name: str) -> object:
+    def __init__(self) -> None:
+        super().__init__("none.example")
+        object.__setattr__(self, "_armed", True)
+
+    def __getattribute__(self, name: str) -> object:
+        if name.startswith("_") or not object.__getattribute__(self, "_armed"):
+            return object.__getattribute__(self, name)
         raise AssertionError(f"the ledger-only preflight touched the forge ({name})")
 
 
@@ -31,7 +37,7 @@ class PreflightWalk(unittest.TestCase):
 
     def check(self, *numbers: str, json_out: bool = False, extra: tuple[str, ...] = ()) -> Run:
         argv = ["pr", "merge", *numbers, "--check", "--ledger-only", *extra, *(["--json"] if json_out else [])]
-        return self.w.qew(*argv, forge=cast(MemoryForge, NoForge()))
+        return self.w.qew(*argv, forge=NoForge())
 
     def ledger_files(self) -> dict[str, str]:
         base = self.w.world.ledger
@@ -102,7 +108,7 @@ class PreflightWalk(unittest.TestCase):
 
     def test_ledger_only_without_check_is_refused(self) -> None:
         """Prevents a merge being attempted by a flag that promises no forge use."""
-        run = self.w.qew("pr", "merge", "1", "--ledger-only", forge=cast(MemoryForge, NoForge()))
+        run = self.w.qew("pr", "merge", "1", "--ledger-only", forge=NoForge())
         self.assertEqual(run.code, 2, run)
         self.assertIn("--check", run.err)
         self.assertEqual(self.w.forge.pulls[1].state, "open")
