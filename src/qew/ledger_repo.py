@@ -12,7 +12,7 @@ import time
 from contextlib import AbstractContextManager
 from collections.abc import Sequence
 
-from qew import filelock, snapshot_reuse, trace
+from qew import filelock, fsmonitor, snapshot_reuse, trace
 from qew import ledger_lineage, remote_options
 from qew.errors import QewError
 
@@ -266,6 +266,8 @@ class LedgerRepo:
         attempt = 0
         if argv and argv[0] == "jj":  # every jj call of qew's snapshots with a limit above what qew accepts as an attachment
             argv = [argv[0], "--config", f"snapshot.max-new-file-size={JJ_SNAPSHOT_LIMIT}", *argv[1:]]
+            if "--ignore-working-copy" not in argv and fsmonitor.skip_for_snapshot(self.path):  # a watchman that does not answer stalls the snapshot 60 s
+                argv = [argv[0], "--config", "fsmonitor.backend=none", *argv[1:]]
             if timeout is not None:
                 timeout = max(timeout, jj_timeout_floor())
         while True:

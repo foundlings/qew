@@ -28,7 +28,7 @@ def tools(base: Path, *names: str) -> dict[str, str]:
 
 def fake_watchman(base: Path) -> None:
     script = base / "pathdir" / "watchman"
-    script.write_text("#!/bin/sh\nexit 1\n")
+    script.write_text("#!/bin/sh\n[ \"$1\" = \"-j\" ] && { cat > /dev/null; echo '{\"clock\": \"c:1\"}'; exit 0; }\nexit 1\n")  # syncs, answers nothing else
     script.chmod(script.stat().st_mode | stat.S_IEXEC)
 
 

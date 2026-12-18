@@ -9,6 +9,8 @@ import json
 import re
 import shutil
 import subprocess
+import sys
+import time
 from pathlib import Path
 
 from qew.errors import QewError
@@ -16,6 +18,11 @@ from qew.errors import QewError
 INSTALL = "brew install watchman"
 WATCHMAN_WAIT_S = 30.0
 RECRAWLED = re.compile(r"Recrawled this watch (\d+) times?")
+PROBE_WAIT_MS = 2000  # a healthy watchman syncs in milliseconds; jj itself would wait 60 s for one that does not
+PROBE_TTL_S = 30.0  # a verdict is kept this long, so a fleet of writers probes once, not each
+STAMP = "watchman-probe"
+_VERDICTS: dict[Path, bool] = {}
+_TOLD: set[Path] = set()
 
 
 class State(Enum):
@@ -93,3 +100,65 @@ def reset(ledger: Path) -> None:
     tree once."""
     _watchman("watch-del", str(ledger))
     _watchman("watch-project", str(ledger))
+
+
+def _probe(ledger: Path) -> bool:
+    """Does watchman answer a synced `clock` of this ledger's watch? A daemon that no longer observes its cookie files answers with an
+    error after the sync timeout, and every jj snapshot would wait 60 s for that same answer."""
+    request = json.dumps(["clock", str(ledger), {"sync_timeout": PROBE_WAIT_MS}])
+    try:
+        done = subprocess.run(["watchman", "-j", "--no-pretty"], input=request, capture_output=True, text=True,
+                              timeout=PROBE_WAIT_MS / 1000 + 5, check=False)
+        answer = json.loads(done.stdout)
+    except (subprocess.TimeoutExpired, OSError, ValueError):
+        return False
+    return done.returncode == 0 and isinstance(answer, dict) and "error" not in answer
+
+
+def responsive(ledger: Path) -> bool:
+    """The probe's verdict, kept in `.qew/watchman-probe` for PROBE_TTL_S and in memory for this process."""
+    if ledger in _VERDICTS:
+        return _VERDICTS[ledger]
+    stamp = ledger / ".qew" / STAMP
+    try:
+        if time.time() - stamp.stat().st_mtime < PROBE_TTL_S:
+            _VERDICTS[ledger] = stamp.read_text(encoding="utf-8").strip() == "ok"
+            return _VERDICTS[ledger]
+    except OSError:
+        pass
+    _VERDICTS[ledger] = _probe(ledger)
+    try:
+        stamp.parent.mkdir(exist_ok=True)
+        stamp.write_text("ok" if _VERDICTS[ledger] else "stalled", encoding="utf-8")
+    except OSError:
+        pass  # a read-only `.qew` keeps no verdict; each process probes
+    return _VERDICTS[ledger]
+
+
+def check(ledger: Path) -> bool:
+    """A fresh probe (doctor asks now, not the kept verdict); the verdict is stored for the writers."""
+    _VERDICTS.pop(ledger, None)
+    (ledger / ".qew" / STAMP).unlink(missing_ok=True)
+    return responsive(ledger)
+
+
+def skip_for_snapshot(ledger: Path) -> bool:
+    """True when jj should snapshot this ledger without watchman: it is enabled but does not answer. Says why once per process."""
+    if state(ledger) is not State.ENABLED or responsive(ledger):
+        return False
+    if ledger not in _TOLD:
+        _TOLD.add(ledger)
+        print("qew: warning: watchman does not answer for this ledger (it no longer sees file changes), so jj snapshots without it this time; "
+              "run `qew doctor --fix` to restart it", file=sys.stderr)
+    return True
+
+
+def restart(ledger: Path) -> bool:
+    """Shut the watchman daemon down (it starts again on the next use) and report whether it now answers."""
+    try:
+        _watchman("shutdown-server")
+    except QewError:
+        return False  # a daemon that cannot be told to stop is named by the doctor's warning
+    _VERDICTS.pop(ledger, None)
+    (ledger / ".qew" / STAMP).unlink(missing_ok=True)
+    return responsive(ledger)

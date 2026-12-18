@@ -27,8 +27,16 @@ def run(arguments: argparse.Namespace) -> bool:
                 print(f"reset the watchman watch of {config.ledger_path}; the next jj snapshot scans the tree once")
     found = fsmonitor.state(config.ledger_path)
     problem = fsmonitor.warning(config.ledger_path)
-    print(problem or f"ok: {found.value}" if found is not fsmonitor.State.NOT_JJ else "ok: git ledger, nothing to check")
-    if found is fsmonitor.State.ENABLED:
+    stalled = found is fsmonitor.State.ENABLED and not fsmonitor.check(config.ledger_path)
+    if stalled and arguments.fix and fsmonitor.restart(config.ledger_path):
+        print("restarted watchman: it answers again; the next jj snapshot scans the tree once")
+        stalled = False
+    if stalled:
+        print("warning: watchman is not observing this ledger's files (its sync timed out), so every jj snapshot waits a minute; "
+              "qew snapshots without it meanwhile. Run `qew doctor --fix` to restart it")
+    else:
+        print(problem or f"ok: {found.value}" if found is not fsmonitor.State.NOT_JJ else "ok: git ledger, nothing to check")
+    if found is fsmonitor.State.ENABLED and not stalled:
         try:
             count = fsmonitor.recrawls(config.ledger_path)
         except QewError as error:

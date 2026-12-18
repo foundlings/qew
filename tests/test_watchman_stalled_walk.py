@@ -18,7 +18,7 @@ SCRIPT = """#!/bin/sh
 if [ "$1" = "-j" ]; then
   request=$(cat)
   echo "probe $request" >> "$WATCHMAN_LOG"
-  if [ -n "$WATCHMAN_STALLED" ]; then
+  if [ -n "$WATCHMAN_STALLED" ] && [ ! -f "$WATCHMAN_FIXED" ]; then
     echo '{"version": "t", "error": "std::__1::system_error: syncToNow: timed out waiting for cookie file to be observed by watcher within 2000 milliseconds"}'
   else
     echo '{"version": "t", "clock": "c:1:2:3:4"}'
@@ -26,6 +26,7 @@ if [ "$1" = "-j" ]; then
   exit 0
 fi
 echo "$@" >> "$WATCHMAN_LOG"
+[ "$1" = "shutdown-server" ] && : > "$WATCHMAN_FIXED"
 echo '{"version": "t", "watch": "p"}'
 """
 
@@ -44,7 +45,7 @@ class WatchmanStalledWalk(unittest.TestCase):
         subprocess.run(["jj", "--ignore-working-copy", "config", "set", "--repo", "fsmonitor.backend", "watchman"], cwd=world.ledger, check=True,
                        capture_output=True)
         self.log = world.base / "watchman.log"
-        return world, {"PATH": str(directory), "WATCHMAN_LOG": str(self.log), "WATCHMAN_STALLED": "1"}
+        return world, {"PATH": str(directory), "WATCHMAN_LOG": str(self.log), "WATCHMAN_STALLED": "1", "WATCHMAN_FIXED": str(world.base / "restarted")}
 
     def probes(self) -> list[str]:
         return [line for line in self.log.read_text().splitlines() if line.startswith("probe")] if self.log.exists() else []

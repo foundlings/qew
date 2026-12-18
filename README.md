@@ -25,7 +25,7 @@ being down never blocks reading, planning or finishing work.
 
 ## Install
 
-Python 3.15+ (macOS: `brew install python@3.15`) and nothing else at runtime: no third-party packages (the type checker is a developer tool). A jj ledger also wants `watchman` (`brew install watchman`; `qew doctor --fix` enables it): without it every commit stats every file. On Linux and macOS `sh scripts/install.sh` installs `qew` into `~/.local/bin`
+Python 3.15+ (macOS: `brew install python@3.15`) and nothing else at runtime: no third-party packages (the type checker is a developer tool). A jj ledger also wants `watchman` (`brew install watchman`; `qew doctor --fix` enables it and restarts one that stopped seeing file changes): without it every commit stats every file; a watchman that does not answer is skipped for the snapshot, never waited on. On Linux and macOS `sh scripts/install.sh` installs `qew` into `~/.local/bin`
 (details: `docs/specs/installation.md`).
 
 ## Quickstart
