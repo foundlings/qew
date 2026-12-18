@@ -147,6 +147,7 @@ def register(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> N
     merge.add_argument("--admin", action="store_true", help="merge past pending or failing checks only (needs --reason)")
     merge.add_argument("--other-author", action="store_true", help="merge a pull request someone else opened (needs --reason)")
     merge.add_argument("--reason", help=_REASON_HELP)
+    merge.add_argument("--expect-head", metavar="SHA", help="the head your own gate checked (12 or more hex digits): refuse, merging nothing, when the forge head is another")
     merge.add_argument("--check", action="store_true", help="run every refusal the merge would apply, then stop: merges and writes nothing, exits as the merge would")
     merge.add_argument("--ledger-only", action="store_true", help="with --check: judge from the ledger and the local checkout alone, never the forge (works offline; several numbers are one union)")
     merge.add_argument("--json", action="store_true", help="machine-readable output")
@@ -217,7 +218,9 @@ def run(arguments: argparse.Namespace) -> bool:
 
         print(pr_union.union(config, arguments))
     else:
-        merge_options = MergeOptions(arguments.auto, arguments.admin, arguments.other_author, arguments.reason, arguments.check)
+        merge_options = MergeOptions(arguments.auto, arguments.admin, arguments.other_author, arguments.reason, arguments.check, arguments.expect_head)
+        if arguments.expect_head and (arguments.ledger_only or len(arguments.number) > 1):
+            raise QewError("--expect-head names the head of one pull request, read from the forge: pass one number, without --ledger-only", 2)
         if arguments.ledger_only:
             return _ledger_only(config, arguments, merge_options)
         if len(arguments.number) > 1:
@@ -1177,6 +1180,7 @@ class MergeOptions:
     other_author: bool = False
     reason: str | None = None
     check: bool = False
+    expect_head: str | None = None  # the head the caller's own gate checked: a different head on the forge is refused
 
 
 @dataclass(frozen=True)
@@ -1205,6 +1209,8 @@ def _merge_options(options: MergeOptions) -> str:
         raise QewError("--admin and --other-author each need --reason TEXT", 2)
     if reason and not (options.admin or options.other_author):
         raise QewError("--reason only goes with --admin or --other-author", 2)
+    if options.expect_head is not None and not re.fullmatch(r"[0-9a-f]{12,64}", options.expect_head):
+        raise QewError(f"--expect-head takes the checked head as 12 to 64 lowercase hex digits, not `{options.expect_head}`", 2)
     return reason
 
 
@@ -1221,7 +1227,7 @@ def _enable_auto(loaded: Loaded, pull: RemotePullRequest) -> RemotePullRequest:
             f"pr #{pull.number} would merge immediately: {pull.base_branch} requires no status checks, so --auto would skip CI", 3
         )
     try:
-        after = forge.enable_auto_merge(pull.number)
+        after = forge.enable_auto_merge(pull.number, pull.head_sha)
     except Unsupported:
         raise QewError(f"{target} does not support auto-merge; nothing was changed", 3) from None
     if not after.auto_merge:
@@ -1279,6 +1285,11 @@ def _merge_gates(
     `contained` is a batch follower whose head the lead holds: it is never merged itself, so its own conflicts do not count."""
     number = loaded.record.number
 
+    def expected() -> None:
+        if options.expect_head is not None and not pull.head_sha.startswith(options.expect_head):
+            raise QewError(f"pr #{number} head moved: your gate checked {options.expect_head[:12]} but the forge head is {pull.head_sha[:12]}; "
+                           "nothing was merged. Check the new head, then merge again", 2)
+
     def draft() -> None:
         if pull.draft:
             raise QewError(f"pr #{number} is a draft; run `qew pr ready {number}`", 2)
@@ -1312,12 +1323,12 @@ def _merge_gates(
         return [
             lambda: refuse_held(loaded, "merge"),
             lambda: refuse_finished(number, pull, "merge"),
-            declared, draft, *([] if contained else [mergeable]), checks,
+            expected, declared, draft, *([] if contained else [mergeable]), checks,
         ]
     return [
         lambda: refuse_held(loaded, "merge"),
         lambda: refuse_finished(number, pull, "merge"),
-        draft, *([] if contained else [mergeable]), boxes,
+        expected, draft, *([] if contained else [mergeable]), boxes,
         lambda: pr_gate.refuse_open_children(loaded.snapshot, loaded.record, loaded.states),
         lambda: pr_gate.refuse_missing_evidence(config, loaded.snapshot, loaded.record, loaded.states, pull.head_sha),
         checks,

@@ -261,7 +261,7 @@ class GitLabWalk(GitLabBase):
     def test_auto_merge_waits_for_the_pipeline_and_a_bypass_merge_is_unsupported(self) -> None:
         opened = self.open_mr(draft=False)
         self.assertFalse(opened.auto_merge)
-        self.assertTrue(self.forge.enable_auto_merge(1).auto_merge)
+        self.assertTrue(self.forge.enable_auto_merge(1, opened.head_sha).auto_merge)
         self.assertEqual(self.fake.requests("PUT", "/merge_requests/1/merge")[0]["body"]["merge_when_pipeline_succeeds"], True)
         with self.assertRaises(Unsupported):
             self.forge.merge_pull_request(1, opened.head_sha, bypass_checks=True)

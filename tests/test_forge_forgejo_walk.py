@@ -165,7 +165,7 @@ class ForgejoWalk(ForgejoBase):
     def test_auto_merge_is_unsupported_and_a_bypass_merge_forces_the_merge(self) -> None:
         pull = self.open_pull(draft=False)
         with self.assertRaises(Unsupported):
-            self.backend.enable_auto_merge(pull.number)
+            self.backend.enable_auto_merge(pull.number, pull.head_sha)
         merged = self.backend.merge_pull_request(pull.number, "a" * 40, bypass_checks=True)
         self.assertEqual(merged.merge_sha, "e" * 40)
         sent = [body for method, path, body in self.fake.requests if path.endswith("/merge")]

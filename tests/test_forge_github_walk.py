@@ -271,10 +271,13 @@ class PullRequestEditWalk(GitHubWalk):
         """The caller must see whether the forge took the request, not assume it."""
         opened = self.open_with()
         self.assertFalse(opened.auto_merge)
-        self.assertTrue(self.backend.enable_auto_merge(opened.number).auto_merge)
+        with self.assertRaises(ForgeRejected):  # a head other than the gated one arms nothing
+            self.backend.enable_auto_merge(opened.number, "f" * 40)
+        self.assertFalse(self.fake.pulls[opened.number].get("auto_merge"))
+        self.assertTrue(self.backend.enable_auto_merge(opened.number, opened.head_sha).auto_merge)
         self.fake.pulls[opened.number]["auto_merge"] = False
         self.fake.auto_merge_ignored = True
-        self.assertFalse(self.backend.enable_auto_merge(opened.number).auto_merge)
+        self.assertFalse(self.backend.enable_auto_merge(opened.number, opened.head_sha).auto_merge)
 
     def test_a_bypass_merge_sends_the_same_pinned_request_and_names_the_merge_commit(self) -> None:
         opened = self.open_with()

@@ -583,8 +583,9 @@ class Forge(ABC):
         """
         raise Unsupported("requires_status_checks")
 
-    def enable_auto_merge(self, number: int) -> RemotePullRequest:
-        """Merge the pull request once its checks pass; returns the re-read pull request."""
+    def enable_auto_merge(self, number: int, expected_head_sha: str) -> RemotePullRequest:
+        """Merge the pull request once its checks pass, at the head the caller gated: another head is a ForgeRejected 409, nothing armed.
+        Returns the re-read pull request."""
         raise Unsupported("enable_auto_merge")
 
     def list_branches(self) -> list[RemoteBranch]:

@@ -672,12 +672,12 @@ and which items it covers (`opener`, `items` in its `pr` mirror); a forge's own 
   deleted and its items get the usual hand-off lines. No head containing the rest is exit 2, and the error gives the jj
   or git command that joins the heads. `--auto` does not combine with a batch. Build the union with a multi-parent merge,
   never a squash, so the change ids the evidence cites survive.
-- `qew pr merge NUMBER [--target T] [--auto] [--admin] [--other-author] [--reason TEXT] [--json]`: refuses, writing
+- `qew pr merge NUMBER [--target T] [--auto] [--admin] [--other-author] [--reason TEXT] [--expect-head SHA] [--json]`: refuses, writing
   nothing: held by a covered draft, not open, draft, conflicts or unknown merge state, unticked checklist items (exit 2),
   open child tasks of a claimed covered item, no recorded evidence covering the head (exit 2), failing or pending
   checks (exit 3; unknown check state exit 4). It merges exactly the checked head, re-reads (once more after a second)
   and reports a merge that did not land (exit 3). `--auto` enables forge auto-merge for pending checks, only where the
-  base branch requires status checks. `--admin --reason` merges past the check rule only and records the reason on the
+  base branch requires status checks, armed on the head the gates read (GitHub `expectedHeadOid`, GitLab `sha`; a head that moved meanwhile arms nothing). `--expect-head SHA` (12 to 64 lowercase hex digits, a prefix of the full sha) is for a caller whose own gate checked one head before qew started: a different forge head is exit 2 `head moved` naming both shas, nothing merged, in `--check` too; one number only, never with `--ledger-only`. `--admin --reason` merges past the check rule only and records the reason on the
   covered items. `--other-author --reason` merges a pull request someone else opened; it overrides ownership only.
   `--json`: `{merged, number, head_sha, items, schema_version}`. After a landed merge the head branch is deleted on the
   forge, never the base, the configured target branch or a head another open pull request uses (`branch NAME kept: ...`);

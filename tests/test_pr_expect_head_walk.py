@@ -64,7 +64,7 @@ class AutoPinWalk(MergeBase):
             self.w.forge.edit_pull(1, head_sha=MOVED)  # a push lands between the gates and the enable call
             return original(branch)
 
-        self.w.forge.requires_status_checks = push_then_answer  # type: ignore[method-assign]
+        self.w.forge.requires_status_checks = push_then_answer
         run = self.merge("--auto")
         self.assertNotEqual(run.code, 0, run)
         self.assertIn("head moved", run.err)

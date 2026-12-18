@@ -569,6 +569,8 @@ class FakeGitHub:
     def gql_EnableAutoMerge(self, variables: dict[str, Any]) -> dict[str, Any]:
         for pull in self.pulls.values():
             if pull["node_id"] == variables["id"]:
+                if variables.get("sha") and variables["sha"] != pull["head"]["sha"]:
+                    return {"errors": [{"type": "UNPROCESSABLE", "message": "Head branch was modified. Review and try the merge again."}]}
                 if self.auto_merge_ignored:
                     return {"data": {"enablePullRequestAutoMerge": {"pullRequest": {"id": pull["node_id"]}}}}
                 pull["auto_merge"] = True

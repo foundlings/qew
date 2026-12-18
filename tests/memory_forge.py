@@ -327,10 +327,12 @@ class MemoryForge(Forge):
             raise Unsupported("requires_status_checks")
         return self.required_checks.get(branch, False)
 
-    def enable_auto_merge(self, number: int) -> RemotePullRequest:
+    def enable_auto_merge(self, number: int, expected_head_sha: str) -> RemotePullRequest:
         self._live("auto_merge")
         if not self.supports_auto_merge:
             raise Unsupported("enable_auto_merge")
+        if self.pulls[number].head_sha != expected_head_sha:
+            raise ForgeRejected(409, "head moved")
         if not self.auto_merge_ignored:
             self.pulls[number] = self._with(number, auto_merge=True)
         return self.pulls[number]

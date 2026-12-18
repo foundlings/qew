@@ -553,8 +553,8 @@ class GitLab(Forge):
         return True
 
     @override
-    def enable_auto_merge(self, number: int) -> RemotePullRequest:
-        payload = {"merge_when_pipeline_succeeds": True, "should_remove_source_branch": False, "squash": False}
+    def enable_auto_merge(self, number: int, expected_head_sha: str) -> RemotePullRequest:
+        payload = {"sha": expected_head_sha, "merge_when_pipeline_succeeds": True, "should_remove_source_branch": False, "squash": False}
         self._call("PUT", f"{self._project}/merge_requests/{number}/merge", payload=payload)
         return self.read_pull_request(number)
 

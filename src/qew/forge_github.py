@@ -126,8 +126,8 @@ query FindPulls($owner: String!, $name: String!, $head: String!) {
   }
 }""" + _PULL_FACTS
 _ENABLE_AUTO_MERGE = """
-mutation EnableAutoMerge($id: ID!) {
-  enablePullRequestAutoMerge(input: {pullRequestId: $id, mergeMethod: MERGE}) { pullRequest { id } }
+mutation EnableAutoMerge($id: ID!, $sha: GitObjectID) {
+  enablePullRequestAutoMerge(input: {pullRequestId: $id, mergeMethod: MERGE, expectedHeadOid: $sha}) { pullRequest { id } }
 }"""
 _CREATE_PROJECT = """
 mutation CreateProject($ownerId: ID!, $title: String!) {
@@ -1196,10 +1196,12 @@ class GitHub(Forge):
         return protection.get("required_status_checks") is not None
 
     @override
-    def enable_auto_merge(self, number: int) -> RemotePullRequest:
+    def enable_auto_merge(self, number: int, expected_head_sha: str) -> RemotePullRequest:
         facts = self._read_pull(number)
+        if facts.head_sha != expected_head_sha:
+            raise ForgeRejected(409, f"head moved: expected {expected_head_sha}, found {facts.head_sha}")
         if not facts.auto_merge:
-            self._wire.graphql(_ENABLE_AUTO_MERGE, {"id": facts.node_id})
+            self._wire.graphql(_ENABLE_AUTO_MERGE, {"id": facts.node_id, "sha": expected_head_sha})
         return self.read_pull_request(number)
 
     @override
