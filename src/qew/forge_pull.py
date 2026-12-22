@@ -54,7 +54,7 @@ def _list(ledger: Ledger, target: Target, report: PullReport, cursor: pull_curso
     """(issues, complete): the whole set through conditional pages when the forge sends ETags, else a `since` listing."""
     cached = {} if full else page_cache.load(ledger.read_page_files(target.slug))
     since = pull_cursor.since_of(cursor, started, full)
-    if since and len(cached) > CONDITIONAL_MAX_PAGES:  # one request per page on every sync is minutes at thousands of issues
+    if since and (not cached or len(cached) > CONDITIONAL_MAX_PAGES):  # one request per page on every sync is minutes at thousands of issues; no cached page means the forge would not page conditionally
         report.mode = "incremental"
         return target.forge.list_issues(since), False
     try:

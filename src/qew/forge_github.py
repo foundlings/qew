@@ -40,6 +40,7 @@ from qew.forge import (
     PullRequestSpec,
     RemoteBranch,
     RemoteComment,
+    Unsupported,
     RemoteIssue,
     RemotePullRequest,
     Card,
@@ -1003,7 +1004,12 @@ class GitHub(Forge):
         base = f"{self._repo_path}/issues?state=all&sort=created&direction=asc&per_page=100"
 
         def fetch(number: int, etag: str) -> NotModified | tuple[tuple[RemoteIssue, ...], int, Mapping[str, str], bool]:
-            answer = self._wire.conditional(f"{base}&page={number}", etag)
+            try:
+                answer = self._wire.conditional(f"{base}&page={number}", etag)
+            except ForgeRejected as error:
+                if error.status == 422 and "page parameter" in error.detail:  # a large dataset: only Link cursors page it, and those carry no ETags
+                    raise Unsupported("conditional_listing") from error
+                raise
             if isinstance(answer, NotModified):
                 return answer
             data, headers = answer

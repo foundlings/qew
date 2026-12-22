@@ -71,6 +71,8 @@ class BigListingWalk(Rig):
         report = self.pull()
         self.assertEqual((report.failures, report.new_items), ([], 8))
         self.clock.advance(minutes=10)
+        for issue in self.github.issues.values():
+            issue["updated_at"] = "2000-01-01T00:00:00Z"  # nothing changed since the cursor
         before = len(self.list_requests())
         again = self.pull()
         self.assertEqual((again.failures, again.mode), ([], "incremental"))  # no cached pages to ask about: a `since` listing, one request
