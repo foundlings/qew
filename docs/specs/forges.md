@@ -155,7 +155,7 @@ A pull never lists the whole forge when it can avoid it. The fakes bump `updated
   cached page, a 200 replaces it. The union of the pages is the complete current set on every pull, so an issue missing from
   it is a deletion (an `exists` divergence) at the cost of the changed pages only; a page's ETag changes when any issue on it
   is created, edited, commented, deleted or shifts onto it. A last page as full as the others is followed by one more request.
-  A 200 without an ETag makes the forge raise `Unsupported("conditional_listing")` and the pull falls back below.
+  A 200 without an ETag, or a 422 refusing `page=N` on a large dataset (GitHub), makes the forge raise `Unsupported("conditional_listing")` and the pull falls back below (Link cursors); with no cached page the pull lists by `since`.
   One request per page on every pull is minutes at thousands of issues, so when the cached pages number more than
   `forge_pull.CONDITIONAL_MAX_PAGES` (20) and the cursor is fresh, the pull uses the fallback below; the conditional pages
   run again at the daily complete listing. A listing longer than `forge_http.MAX_PAGES` (500 pages, a runaway guard) is refused, never truncated.
