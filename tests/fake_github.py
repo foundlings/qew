@@ -73,6 +73,7 @@ class FakeGitHub:
         self.lock = threading.RLock()  # serializes the fake's own state; the delay happens outside it
         self.quota: dict[str, str] | None = None  # rate-limit headers sent with every answer (x-ratelimit-remaining, -reset)
         self.etags = True  # answer issue-list pages with an ETag and honor If-None-Match
+        self.page_param_limit: int | None = None  # `page=N` past N is refused with 422 like a large dataset; Link rel=next then carries `after`
         self.clock: Callable[[], datetime] = instants.now  # the forge's clock; walks move it to place edits in time
         self.server = _FakeServer(("127.0.0.1", 0), _Handler)
         self.server.fake = self
@@ -750,11 +751,14 @@ class _Handler(BaseHTTPRequestHandler):
     def _page(self, items: list[Any], query: dict[str, list[str]], path: str) -> tuple[list[Any], str]:
         page = int(query.get("page", ["1"])[0])
         size = self.fake.page_size
-        window = items[(page - 1) * size: page * size]
+        start = int(query["after"][0]) if "after" in query else (page - 1) * size
+        window = items[start: start + size]
         link = ""
-        if page * size < len(items):
-            kept = {k: v[0] for k, v in query.items() if k != "page"}
-            link = f'<{self.fake.base}{path}?{urlencode({**kept, "page": page + 1})}>; rel="next"'
+        if start + size < len(items):
+            kept = {k: v[0] for k, v in query.items() if k not in ("page", "after")}
+            limit = self.fake.page_param_limit
+            following = {"after": start + size} if limit is not None and (start + size) // size >= limit else {"page": start // size + 2}
+            link = f'<{self.fake.base}{path}?{urlencode({**kept, **following})}>; rel="next"'
         return window, link
 
     # -- issues ------------------------------------------------------------
@@ -766,6 +770,9 @@ class _Handler(BaseHTTPRequestHandler):
         since = query.get("since", [""])[0]
         issues = [self.fake.issue_json(i) | ({"pull_request": {}} if "pull_request" in i else {})
                   for i in ordered if (state == "all" or i["state"] == state) and i.get("updated_at", "") >= since]
+        limit = self.fake.page_param_limit
+        if limit is not None and int(query.get("page", ["1"])[0]) > limit:
+            return self._send(422, {"message": "Pagination with the page parameter is not supported for large datasets, please use cursor based pagination (after/before)"})
         window, link = self._page(issues, query, f"{API_PREFIX}/repos/{OWNER}/{REPO}/issues")
         if not self.fake.etags:
             return self._send(200, window, link)

@@ -61,6 +61,21 @@ class BigListingWalk(Rig):
         report = self.pull()
         self.assertEqual((report.failures, report.mode, report.new_items), ([], "conditional", 55))
 
+    def test_a_listing_past_the_page_parameter_limit_follows_the_cursor_links_and_the_cursor_advances(self) -> None:
+        """Prevents the full pull failing for ever with `HTTP 422: Pagination with the page parameter is not supported for large datasets`:
+        the cursor never advanced, so every sync listed everything again (30 minutes of CPU at foundlings' size)."""
+        self.build(page_size=1)
+        self.github.page_param_limit = 3
+        for number in range(8):
+            self.github.new_issue({"title": f"Filed by a human {number}"})
+        report = self.pull()
+        self.assertEqual((report.failures, report.new_items), ([], 8))
+        self.clock.advance(minutes=10)
+        before = len(self.list_requests())
+        again = self.pull()
+        self.assertEqual((again.failures, again.mode), ([], "incremental"))  # no cached pages to ask about: a `since` listing, one request
+        self.assertEqual(len(self.list_requests()) - before, 1)
+
 
 if __name__ == "__main__":
     unittest.main()
