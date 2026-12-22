@@ -109,22 +109,24 @@ def _signature(path: Path, directory: bool) -> tuple[str, int]:
     return ident, status.st_mtime_ns
 
 
-def _restore(path: Path) -> dict[str, list[object]] | None:
+def _restore(path: Path) -> tuple[dict[str, list[object]], str] | None:
+    """(records, the commit they were read at, "" when it is not known)."""
     try:
         document = json.loads(path.read_text(encoding="utf-8"))
         if document["format"] != FORMAT or not isinstance(document["records"], dict):
             return None
-        return {str(item_id): list(record) for item_id, record in document["records"].items()}
+        head = document.get("head", "")
+        return {str(item_id): list(record) for item_id, record in document["records"].items()}, head if isinstance(head, str) else ""
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         return None
 
 
-def _persist(path: Path, records: dict[str, list[object]]) -> None:
+def _persist(path: Path, records: dict[str, list[object]], head: str) -> None:
     if not path.parent.is_dir():
         return
     temporary = path.with_name(f".{FILE}.{os.getpid()}.tmp")
     try:
-        temporary.write_text(json.dumps({"format": FORMAT, "records": records}, separators=(",", ":")), encoding="utf-8")
+        temporary.write_text(json.dumps({"format": FORMAT, "head": head, "records": records}, separators=(",", ":")), encoding="utf-8")
         os.replace(temporary, path)
     except OSError:
         temporary.unlink(missing_ok=True)  # a read-only `.qew` keeps no index; every use reads the records again
@@ -139,33 +141,79 @@ def _usable(record: list[object] | None, item_signature: str, events_signature: 
     """The record's node when it was read from exactly these files and was not racy."""
     if record is None or len(record) != 9 or record[0] != item_signature or record[1] != events_signature or record[2] == RACY:
         return None
+    return _node_of(record)
+
+
+def _node_of(record: list[object] | None) -> Node | None:
+    """The record's node, whatever it was read from; None when the record is damaged."""
+    if record is None or len(record) != 9:
+        return None
     parent, needs, claimed, discovered, duplicate, superseded = record[3:9]
     if not isinstance(parent, str) or not isinstance(needs, list) or not all(isinstance(text, str) for text in (claimed, discovered, duplicate, superseded)):
         return None
     return Node(parent, tuple(str(need) for need in needs), str(claimed), str(discovered), str(duplicate), str(superseded))
 
 
+@dataclass(frozen=True)
+class Commits:
+    """What the index asks of the ledger's version control: its commit now, and the files two commits differ in."""
+
+    tip: Callable[[], str]
+    changed: Callable[[str, str], list[str] | None]
+    canonical: Callable[[str], str]  # an old id to the id that carries it now
+    quiet: Callable[[], bool]  # no writer holds the ledger: what is on disk is a committed state
+
+
+def _touched(paths: list[str], known: set[str], canonical: Callable[[str], str]) -> set[str]:
+    """The items whose files these ledger-relative paths are (items/ID/..., events/_xx/ID/..., an old id counted as its item)."""
+    found: set[str] = set()
+    for path in paths:
+        parts = path.split("/")
+        for name in parts[1:3]:
+            if canonical(name) in known:
+                found.add(canonical(name))
+                break
+    return found
+
+
 def current(store: Path | None, ids: list[str], item_file: Callable[[str], Path], events_dirs: Callable[[str], list[Path]], read: Read,
-            full: Callable[[], tuple[Mapping[str, Item], Mapping[str, Folded]]]) -> LedgerIndex:
+            full: Callable[[], tuple[Mapping[str, Item], Mapping[str, Folded]]], commits: Commits | None = None) -> LedgerIndex:
     """The index of these items as the files say now. `read` is the lazy reader of one item; `full` builds the whole snapshot and
-    returns its (items, folds): used when there is nothing stored, too much changed, or an item cannot be read (it raises then)."""
+    returns its (items, folds): used when there is nothing stored, too much changed, or an item cannot be read (it raises then).
+
+    With `commits` the records are trusted for as long as the ledger stands on the commit they were read at, and a moved commit
+    names the items to read again: no stat per item. Without a known commit each item's files are statted."""
     path = None if store is None else store / FILE
-    stored = (_restore(path) if path is not None else None) or {}
+    restored = _restore(path) if path is not None else None
+    stored, stored_head = restored if restored is not None else ({}, "")
+    head = commits.tip() if commits is not None and path is not None else ""
     now = time.time_ns()
     signed: dict[str, tuple[str, str, bool]] = {}
     nodes: dict[str, Node] = {}
     stale: list[str] = []
-    for item_id in ids:
-        item_signature, item_time = _signature(item_file(item_id), False)
-        homes = [_signature(home, True) for home in events_dirs(item_id)]
-        events_signature = "|".join(signature for signature, _ in homes)
-        newest = max([item_time, *(moment for _, moment in homes)])
-        signed[item_id] = (item_signature, events_signature, newest > now - RACY_NS)
-        kept = _usable(stored.get(item_id), item_signature, events_signature)
-        if kept is None:
-            stale.append(item_id)
-        else:
-            nodes[item_id] = kept
+    touched: set[str] | None = None
+    if commits is not None and head and stored_head and stored:
+        paths = [] if head == stored_head else commits.changed(stored_head, head)
+        touched = None if paths is None else _touched(paths, set(ids), commits.canonical)
+    if touched is not None:
+        for item_id in ids:
+            kept = None if item_id in touched else _node_of(stored.get(item_id))
+            if kept is None:
+                stale.append(item_id)
+            else:
+                nodes[item_id] = kept
+    else:
+        for item_id in ids:
+            item_signature, item_time = _signature(item_file(item_id), False)
+            homes = [_signature(home, True) for home in events_dirs(item_id)]
+            events_signature = "|".join(signature for signature, _ in homes)
+            newest = max([item_time, *(moment for _, moment in homes)])
+            signed[item_id] = (item_signature, events_signature, newest > now - RACY_NS)
+            kept = _usable(stored.get(item_id), item_signature, events_signature)
+            if kept is None:
+                stale.append(item_id)
+            else:
+                nodes[item_id] = kept
     if stale:
         if len(stale) > REBUILD_FROM or not stored:
             items, folds = full()
@@ -181,8 +229,13 @@ def current(store: Path | None, ids: list[str], item_file: Callable[[str], Path]
                         nodes[again] = _node(items[again], folds[again])
                     break
                 nodes[item_id] = _node(item, folded)
-    if path is not None and (stale or set(stored) != set(ids)):
-        _persist(path, {item_id: _record(*signed[item_id], nodes[item_id]) for item_id in ids})
+    if path is not None and (stale or set(stored) != set(ids) or head != stored_head):
+        trusted = head if commits is not None and head and commits.quiet() else ""  # a write in flight may yet roll back: its files are not a commit
+        if touched is not None:
+            records = {item_id: stored[item_id] if item_id in stored and item_id not in stale else _record("-", "-", False, nodes[item_id]) for item_id in ids}
+        else:
+            records = {item_id: _record(*signed[item_id], nodes[item_id]) for item_id in ids}
+        _persist(path, records, trusted)
     return LedgerIndex(nodes)
 
 

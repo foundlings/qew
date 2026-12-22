@@ -15,7 +15,7 @@ from typing import Any, cast
 from collections.abc import Callable, Generator, Iterable, Mapping
 from contextlib import contextmanager
 
-from qew import attachments, evidence_header, ledger_aliases, ledger_index, ledger_layout, snapshot_cache, snapshot_reuse, trace
+from qew import attachments, evidence_header, filelock, ledger_aliases, ledger_head, ledger_index, ledger_layout, snapshot_cache, snapshot_reuse, trace
 from qew.errors import NotFound, QewError
 from qew.mirror_types import MirrorRecord
 from qew.ledger_aliases import ITEM_FILE
@@ -451,8 +451,12 @@ class Ledger:
             store = self.path / ".qew" if (self.path / ".qew").is_dir() and snapshot_cache.enabled() else None
             index = ledger_index.Lazy(lambda: ledger_index.current(
                 store, ids, self.item_path, lambda item_id: [self.home(self.events_dir, name) for name in (item_id, *aliases.of(item_id))], one,
-                lambda: (everything().items, everything().folds)))
+                lambda: (everything().items, everything().folds), self._commits(aliases)))
             return Snapshot(self, cast(dict[str, Item], items), folds, events, index)
+
+    def _commits(self, aliases: ledger_aliases.Aliases) -> ledger_index.Commits:
+        return ledger_index.Commits(lambda: ledger_head.tip(self.path), lambda old, new: ledger_head.changed(self.path, old, new), aliases.canonical,
+                                    lambda: not filelock.is_held(self.path / ".qew" / "lock"))
 
     def _read_item(self, item_id: str, aliases: ledger_aliases.Aliases) -> tuple[Item, list[Event], Folded]:
         """One item as the full snapshot builds it: its file, its events (and those under an old id), its needs after edge events, its fold."""

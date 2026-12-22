@@ -75,13 +75,14 @@ class SnapshotCache:
         self._baselines: dict[tuple[str, str], tuple[str, int, str, str]] = {}  # (item dir, target) -> (signature, racy, stem, text)
         self._baseline_dirty: dict[tuple[str, str], tuple[str, int, str, str]] = {}  # read since the last flush
         self._loaded = False
+        self._reader: sqlite3.Connection | None = None  # one shared read connection, opened by the first single-row lookup
         atexit.register(self.flush_baselines)
 
     # -- the database
-    def _connect(self) -> sqlite3.Connection:
+    def _connect(self, shared: bool = False) -> sqlite3.Connection:
         self.path.parent.mkdir(exist_ok=True)
         self._exclude()
-        connection = sqlite3.connect(self.path, timeout=5)
+        connection = sqlite3.connect(self.path, timeout=5, check_same_thread=not shared)
         connection.execute("pragma synchronous = off")
         connection.execute("create table if not exists meta(k text primary key, v text not null)")
         row = connection.execute("select v from meta where k = 'format'").fetchone()
@@ -125,7 +126,7 @@ class SnapshotCache:
                     for home, name, body in connection.execute("select home, name, body from events order by home, name"):
                         self._events.setdefault(home, []).append((name, body))
                     self._baselines = {(h, t): (sig, racy, stem, body)
-                                       for h, t, sig, racy, stem, body in connection.execute("select home, target, sig, racy, stem, body from baselines")}
+                                       for h, t, sig, racy, stem, body in connection.execute("select home, target, sig, racy, stem, body from baselines")} | self._baselines
                 finally:
                     connection.close()
                 self._loaded = True
@@ -210,7 +211,6 @@ class SnapshotCache:
         decides: while its signature is what was cached the cached text is used, otherwise the directory is read again. A pull
         that brings in another machine's baseline adds or removes a file there, so exactly those directories are re-read."""
         with self._lock:
-            self._load()
             key = (home, target)
             try:
                 status = os.stat(locate(home) / target)
@@ -218,7 +218,7 @@ class SnapshotCache:
                 self._baselines.pop(key, None)
                 return None
             sig, racy = _stamp(status)
-            row = self._baselines.get(key)
+            row = self._baseline_row(key)
             if row is not None and row[0] == sig and not row[1]:
                 return (row[2], row[3])
             found = read(locate(home) / target)
@@ -230,6 +230,21 @@ class SnapshotCache:
             if len(self._baseline_dirty) >= FLUSH_EVERY:
                 self.flush_baselines()
             return found
+
+    def _baseline_row(self, key: tuple[str, str]) -> tuple[str, int, str, str] | None:
+        """The cached baseline of one item and target: from memory, else one row of the database. The events and item texts a full
+        `_load` reads (seconds on a big ledger) are not needed to answer it."""
+        row = self._baselines.get(key)
+        if row is not None or self._loaded or self.broken:
+            return row
+        try:
+            if self._reader is None:
+                self._reader = self._connect(shared=True)
+            found = self._reader.execute("select sig, racy, stem, body from baselines where home = ? and target = ?", key).fetchone()
+        except (sqlite3.Error, OSError):
+            self._reader = None
+            return None
+        return None if found is None else (found[0], found[1], found[2], found[3])
 
     def flush_baselines(self) -> None:
         """Write the baselines read since the last flush in one transaction (also run when the process exits)."""

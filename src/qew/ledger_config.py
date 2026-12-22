@@ -51,7 +51,7 @@ class Replication:
     op_log_keep_days: float = 14.0  # a jj ledger's operations older than this are collected by sync, once a day (0 keeps them all)
     op_log_max_hold_s: float = 30.0  # the longest the collection holds the write lock: it keeps only as many recent operations as rewrite in this time
     lock_wait_s: float = 60.0  # how long a command waits for the ledger lock (QEW_LOCK_WAIT_S overrides it for one command)
-    fetch_interval_s: float = 10.0
+    fetch_interval_s: float = 60.0
     sync_retry_s: float = 10.0
     sync_budget_s: float = 20.0
     forge_concurrency: int = 4  # forge writes in flight at once during a sync (1: one at a time)

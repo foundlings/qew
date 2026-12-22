@@ -88,23 +88,22 @@ class BaselineLookupWalk(unittest.TestCase):
             home = ledger / "baselines" / "ITEM" / "gh"
             home.mkdir(parents=True)
             (home / "stem.json").write_text("{}")
+            os.utime(home, (1, 1))  # an old directory: its cached row is trusted
             reads = [0]
 
             def read(path: Path) -> tuple[str, str] | None:
                 reads[0] += 1
                 return ("stem", "{}")
 
+            def locate(name: str) -> Path:
+                return ledger / "baselines" / name
+
             first = snapshot_cache.SnapshotCache(ledger)
-            first.baseline(lambda home_name: ledger / "baselines" / home_name, "ITEM", "gh", read)
-            first.flush_baselines()
-            os.utime(home, (1, 1))  # an old directory: its cached row is trusted
-            second = snapshot_cache.SnapshotCache(ledger)
-            second.flush_baselines()
-            first.baseline(lambda home_name: ledger / "baselines" / home_name, "ITEM", "gh", read)
+            first.baseline(locate, "ITEM", "gh", read)
             first.flush_baselines()
             fresh = snapshot_cache.SnapshotCache(ledger)
             with mock.patch.object(snapshot_cache.SnapshotCache, "_load", side_effect=AssertionError("loaded everything")):
-                self.assertEqual(fresh.baseline(lambda home_name: ledger / "baselines" / home_name, "ITEM", "gh", read), ("stem", "{}"))
+                self.assertEqual(fresh.baseline(locate, "ITEM", "gh", read), ("stem", "{}"))
             self.assertEqual(reads[0], 1)
 
 
