@@ -36,11 +36,15 @@ def selects(snapshot: Snapshot, item_id: str, expression: str) -> bool:
 
 def _matches(snapshot: Snapshot, item_id: str, terms: list[tuple[str, str]]) -> bool:
     item = snapshot.items[item_id]
-    state = snapshot.folds[item_id].state
+
+    def in_state(wanted: str) -> bool:  # the fold is read only for a `state:` term
+        state = snapshot.folds[item_id].state
+        return state is not None and state.value == wanted
+
     checks: dict[str, Callable[[str], bool]] = {
         "label": lambda v: v in item.labels,
         "kind": lambda v: item.kind.value == v,
-        "state": lambda v: state is not None and state.value == v,
+        "state": in_state,
         "priority": lambda v: str(item.priority) == v,
     }
     # `kind:epic,issue` matches either; separate terms must all match.
