@@ -7,6 +7,8 @@ import argparse
 import json
 import sys
 from collections.abc import Iterable
+from dataclasses import dataclass
+from pathlib import Path
 
 from qew import pr_links, pr_record, replication
 from qew.cmd_items import ledger_for
@@ -20,7 +22,9 @@ SCHEMA_VERSION = 1
 
 def register(sub: argparse._SubParsersAction[argparse.ArgumentParser], target_help: str) -> None:
     link = sub.add_parser("link", help="declare which items a pull request closes, leaves open (remains), or only relates to; idempotent, re-roles an item")
-    link.add_argument("number", type=int, help="pull request number")
+    link.add_argument("number", type=int, nargs="?", help="pull request number (not with --manifest)")
+    link.add_argument("--manifest", metavar="FILE", help="instead of NUMBER: a JSON Lines file of {number, closes, remains, related, no_item, target} rows, "
+                      "recorded in one write; one bad row refuses the file")
     link.add_argument("--closes", nargs="+", default=[], metavar="ITEM", help="items this pull request completes when it merges (commas or spaces)")
     link.add_argument("--remains", nargs="+", default=[], metavar="ITEM", help="items it touches or partly delivers; they stay open")
     link.add_argument("--related", nargs="+", default=[], metavar="ITEM", help="items for context only")
@@ -99,24 +103,112 @@ def describe(declaration: pr_links.Declaration) -> str:
     return "; ".join(parts) or "no declaration"
 
 
-def link(config: Config, arguments: argparse.Namespace) -> str:
-    ledger, snapshot, record = _record(config, arguments.number, arguments.target)
-    pr_links.require_schema(ledger)
+@dataclass(frozen=True)
+class Plan:
+    """One pull request's validated declaration change: nothing is written until every plan of the call is valid."""
+    record: pr_record.PrRecord
+    target: str | None
+    wanted: dict[str, Role]
+    no_item: str | None
+
+
+def _plan(config: Config, ledger: Ledger, snapshot: Snapshot, number: int, target: str | None, closes: list[str], remains: list[str],
+          related: list[str], no_item: str | None) -> Plan:
+    pr_record.positive_number(number)
+    record = pr_record.find(ledger, number, target)
     _allowed(snapshot, record)
-    wanted = _wanted(ledger, snapshot, arguments)
-    if arguments.no_item is not None:
+    wanted = _wanted(ledger, snapshot, argparse.Namespace(closes=closes, remains=remains, related=related))
+    if no_item is not None:
         if wanted:
             raise QewError("--no-item excludes --closes, --remains and --related: a pull request relates to no item or to some", 2)
-        with replication.section("pr-link"):
-            changed = ["no-item"] if pr_links.declare_no_item(ledger, record.mirror_file, arguments.no_item) else []
     else:
         if not wanted:
             raise QewError("name what the pull request does: --closes, --remains, --related or --no-item REASON", 2)
         finished = [i for i, role in wanted.items() if role == "closes" and snapshot.folds[i].state in pr_record.CLOSED_STATES]
         if finished:
             raise QewError(f"{' '.join(finished)} is already finished; a pull request cannot close it (use --related, or --remains to note the delivery)", 2)
-        with replication.section("pr-link"):
-            changed = pr_links.link(ledger, record.mirror_file, wanted)
+    return Plan(record, target, wanted, no_item)
+
+
+def _apply(ledger: Ledger, plan: Plan) -> list[str]:
+    if plan.no_item is not None:
+        return ["no-item"] if pr_links.declare_no_item(ledger, plan.record.mirror_file, plan.no_item) else []
+    return pr_links.link(ledger, plan.record.mirror_file, plan.wanted)
+
+
+def _rows(path: str) -> list[dict[str, object]]:
+    try:
+        text = Path(path).read_text(encoding="utf-8")
+    except OSError as error:
+        raise QewError(f"cannot read {path}: {error.strerror or error}", 2) from None
+    rows: list[dict[str, object]] = []
+    for number, line in enumerate(text.splitlines(), 1):
+        if not line.strip():
+            continue
+        try:
+            row = json.loads(line)
+        except json.JSONDecodeError as error:
+            raise QewError(f"{path} line {number}: not JSON ({error.msg})", 2) from None
+        if not isinstance(row, dict):
+            raise QewError(f"{path} line {number}: a row is a JSON object", 2)
+        rows.append(row)
+    if not rows:
+        raise QewError(f"{path} has no rows", 2)
+    return rows
+
+
+def _row_list(row: dict[str, object], key: str, where: str) -> list[str]:
+    value = row.get(key, [])
+    if not isinstance(value, list) or not all(isinstance(entry, str) for entry in value):
+        raise QewError(f"{where}: {key} is a list of item ids", 2)
+    return [entry for entry in value if isinstance(entry, str)]
+
+
+def _manifest(config: Config, arguments: argparse.Namespace) -> str:
+    if arguments.number is not None:
+        raise QewError("name a pull request number or --manifest, not both", 2)
+    if arguments.closes or arguments.remains or arguments.related or arguments.no_item is not None or arguments.target:
+        raise QewError("--manifest rows carry their own closes, remains, related, no_item and target; pass none of those flags", 2)
+    ledger = ledger_for(config)
+    snapshot = ledger.snapshot()
+    pr_links.require_schema(ledger)
+    plans: list[Plan] = []
+    for index, row in enumerate(_rows(arguments.manifest), 1):
+        where = f"{arguments.manifest} row {index}"
+        number, target, no_item = row.get("number"), row.get("target"), row.get("no_item")
+        if type(number) is not int:
+            raise QewError(f"{where}: number is a pull request number", 2)
+        if target is not None and not isinstance(target, str) or no_item is not None and not isinstance(no_item, str):
+            raise QewError(f"{where}: target and no_item are strings", 2)
+        try:
+            plans.append(_plan(config, ledger, snapshot, number, target, _row_list(row, "closes", where), _row_list(row, "remains", where),
+                               _row_list(row, "related", where), no_item))
+        except QewError as error:
+            raise QewError(f"{where} (pr #{number}): {error}", error.exit_code) from None
+    with replication.section("pr-link"):
+        changes = [_apply(ledger, plan) for plan in plans]
+    lines = []
+    for plan, changed in zip(plans, changes):
+        _project(config, plan.record.number, plan.target)
+        lines.append(f"pr #{plan.record.number} links: {describe(pr_links.load(ledger, plan.record.mirror_file))}" + ("" if changed else " (unchanged)"))
+    if arguments.json:
+        return json.dumps({"pull_requests": [{"number": plan.record.number, "changed": changed} for plan, changed in zip(plans, changes)],
+                           "schema_version": SCHEMA_VERSION}, sort_keys=True)
+    return "\n".join(lines)
+
+
+def link(config: Config, arguments: argparse.Namespace) -> str:
+    if arguments.manifest is not None:
+        return _manifest(config, arguments)
+    if arguments.number is None:
+        raise QewError("name a pull request number, or --manifest FILE", 2)
+    ledger, snapshot, _ = _record(config, arguments.number, arguments.target)
+    pr_links.require_schema(ledger)
+    plan = _plan(config, ledger, snapshot, arguments.number, arguments.target, _split(arguments.closes), _split(arguments.remains),
+                 _split(arguments.related), arguments.no_item)
+    with replication.section("pr-link"):
+        changed = _apply(ledger, plan)
+    record = plan.record
     declaration = pr_links.load(ledger, record.mirror_file)
     _project(config, record.number, arguments.target)
     if arguments.json:
