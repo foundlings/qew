@@ -62,6 +62,7 @@ LOCK_ERROR = re.compile(r"Unable to create '[^']*\.lock'|Another git process see
                         r"|The lockfile at ['\"][^'\"]*\.lock['\"]", re.IGNORECASE)  # the last is jj's own (gix) wording for a held or dead ref lock; jj 0.48 quotes the path with "
 TRANSIENT_ERROR = re.compile(r"Could not persist loose object", re.IGNORECASE)  # `jj util gc` pruned an object directory as jj wrote into it: asking again works
 TRANSIENT_RETRY_S = 10.0
+SPLIT_OPERATION = re.compile(r"sibling of the working copy's operation ([0-9a-f]+)")  # two jj processes left the working copy's operation beside the heads
 LOCK_PATH = re.compile(r"(?:Unable to create|The lockfile at) ['\"]([^'\"]*\.lock)['\"]", re.IGNORECASE)
 STALE_AFTER_S = 60.0
 DEFAULT_REPO_LOCK_WAIT_S = 20.0
@@ -264,6 +265,7 @@ class LedgerRepo:
             stdin: str | None = None) -> subprocess.CompletedProcess[str]:
         started = time.monotonic()
         attempt = 0
+        integrated = False
         if argv and argv[0] == "jj":  # every jj call of qew's snapshots with a limit above what qew accepts as an attachment
             argv = [argv[0], "--config", f"snapshot.max-new-file-size={JJ_SNAPSHOT_LIMIT}", *argv[1:]]
             if "--ignore-working-copy" not in argv and fsmonitor.skip_for_snapshot(self.path):  # a watchman that does not answer stalls the snapshot 60 s
@@ -274,6 +276,14 @@ class LedgerRepo:
             result = self._run_once(argv, timeout, stdin)
             if result.returncode == 0:
                 break
+            split = SPLIT_OPERATION.search(result.stderr or "")
+            if split and argv[0] == "jj":
+                if integrated:  # one integrate per call: a split that stays means something else is wrong, and the message names the repair
+                    raise QewError(f"the jj operation log of {self.path} is split and integrating the working copy's operation did not heal it; "
+                                   f"run `jj --ignore-working-copy op integrate {split.group(1)}` in it: {(result.stderr or '').strip()[:200]}", 3)
+                self._run_once([argv[0], "--no-pager", "--ignore-working-copy", "op", "integrate", split.group(1)], timeout, None)
+                integrated = True
+                continue
             transient = bool(TRANSIENT_ERROR.search(result.stderr or ""))
             if not transient and not LOCK_ERROR.search(result.stderr or ""):
                 break
