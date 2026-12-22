@@ -245,7 +245,11 @@ def prepare(
                 tuple(comment_batch.row(raw, item.id, f"{entry.label} comment {n}") for n, raw in enumerate(spec.get("comments", []), 1)),
             )
         )
-    graph_rules.validate_edges({**snapshot.items, **{p.item.id: p.item for p in planned}}, [p.item.id for p in planned])
+    fresh = {p.item.id: p.item for p in planned}
+    if all(not item.needs and not item.parent and item_id not in snapshot.items for item_id, item in fresh.items()):
+        graph_rules.validate_edges(fresh, list(fresh))  # new items with no edge cannot join a cycle: the ledger is not read for them
+    else:
+        graph_rules.validate_edges({**snapshot.items, **fresh}, list(fresh))
     attach_batch.plan(ledger, [request for p in planned for request in p.attachments])  # refuse a bad file before any write
     comment_batch.plan(ledger, [found for p in planned for found in p.comments])  # and a bad comment
     return planned

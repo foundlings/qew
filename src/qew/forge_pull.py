@@ -97,8 +97,8 @@ def pull_target(ledger: Ledger, target: Target, full: bool = False, clock: Calla
     by_number = {issue.number: issue for issue in remote}
     mirrored: dict[int, str] = {}
     prs: list[tuple[str, MirrorRecord]] = []
-    for item_id in snapshot.items:
-        for record in ledger.load_mirrors(item_id):
+    for item_id, records in ledger.mirrors_by_item(snapshot.items).items():
+        for record in records:
             if record["_target"] == target.slug and record.get("kind") == "issue":
                 mirrored[record["number"]] = item_id
             elif record["_target"].startswith(f"{target.slug}-pr-") and record.get("kind") == "pr":  # a pull request's own mirror file
