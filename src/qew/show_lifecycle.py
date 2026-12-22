@@ -16,6 +16,9 @@ def _safe(text: str) -> str:
 
 def closed_links(snapshot: Snapshot, item_id: str) -> dict[str, list[str]]:
     """Closed items that name this one as the original (`duplicate_of`) or as their replacement (`superseded_by`)."""
+    edges = snapshot.edges()
+    if edges is not None:
+        return edges.closed_links(item_id)
     found: dict[str, list[str]] = {"duplicate_of": [], "superseded_by": []}
     for other, folded in snapshot.folds.items():
         if folded.closure is not None:
@@ -60,7 +63,8 @@ def extras(snapshot: Snapshot, item_id: str) -> tuple[JsonObject, list[str]]:
     if origin:
         data["discovered_from"] = origin
         lines.append(f"discovered-from: {origin}")
-    found = sorted(other.id for other in snapshot.items.values() if other.discovered_from == item_id)
+    edges = snapshot.edges()
+    found = edges.discovered().get(item_id, []) if edges is not None else sorted(other.id for other in snapshot.items.values() if other.discovered_from == item_id)
     if found:
         data["discovered"] = found
         lines.append(f"discovered: {' '.join(found)}")

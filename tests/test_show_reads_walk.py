@@ -66,6 +66,20 @@ class ShowReadsWalk(unittest.TestCase):
                     full = self.show(item, *extra)
                 self.assertEqual(self.show(item, *extra), full, (item, extra))
 
+    def test_several_ids_answer_in_order_and_an_unknown_one_prints_nothing(self) -> None:
+        """Prevents a fleet paying one process per item: one document per line, in the order asked, and a bad id refuses the whole call."""
+        code, seen = self.show(self.top, self.epic, "--json")
+        self.assertEqual(code, 0)
+        self.assertEqual([json.loads(line)["id"] for line in seen.splitlines()], [self.top, self.epic])
+        code, text = self.show(self.top, self.epic)
+        self.assertEqual(code, 0)
+        self.assertEqual(text.count("\nid: "), 2)
+        self.assertIn(f"id: {self.epic}", text)
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            code, seen = self.show(self.top, "NOSUCH", "--json")
+        self.assertEqual((code, seen), (2, ""))
+
     def test_an_unknown_id_is_still_refused(self) -> None:
         """Prevents a lazy read answering for an item that does not exist."""
         result = self.world.run("show", "NOSUCH")

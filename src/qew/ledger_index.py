@@ -26,7 +26,7 @@ from qew.errors import QewError
 from qew.ledger_event import Event, Folded, State
 from qew.ledger_item import Item
 
-FORMAT = 1
+FORMAT = 2
 FILE = "index.json"
 RACY_NS = 2_000_000_000
 REBUILD_FROM = 2000  # more changed items than this are cheaper to read through the full snapshot
@@ -40,6 +40,9 @@ class Node:
     parent: str
     needs: tuple[str, ...]
     claimed_by: str  # the owner of a claim, "" when the item is not claimed
+    discovered_from: str = ""
+    duplicate_of: str = ""  # what a closed item names as its original
+    superseded_by: str = ""  # what a closed item names as its replacement
 
 
 class LedgerIndex:
@@ -47,6 +50,7 @@ class LedgerIndex:
         self.nodes = nodes
         self._children: dict[str, list[str]] | None = None
         self._blocks: dict[str, list[str]] | None = None
+        self._discovered: dict[str, list[str]] | None = None
 
     def children(self) -> dict[str, list[str]]:
         """Parent -> its children, sorted: what `ledger_graph.children` builds from every item."""
@@ -71,9 +75,28 @@ class LedgerIndex:
     def claims_of(self, who: str) -> int:
         return sum(1 for node in self.nodes.values() if node.claimed_by == who)
 
+    def discovered(self) -> dict[str, list[str]]:
+        """Origin -> the items filed from it, sorted."""
+        if self._discovered is None:
+            found: dict[str, list[str]] = {}
+            for item_id, node in self.nodes.items():
+                if node.discovered_from:
+                    found.setdefault(node.discovered_from, []).append(item_id)
+            self._discovered = {origin: sorted(ids) for origin, ids in found.items()}
+        return self._discovered
+
+    def closed_links(self, item_id: str) -> dict[str, list[str]]:
+        """The closed items naming `item_id` as their original (`duplicate_of`) or replacement (`superseded_by`), sorted."""
+        return {
+            "duplicate_of": sorted(other for other, node in self.nodes.items() if node.duplicate_of == item_id),
+            "superseded_by": sorted(other for other, node in self.nodes.items() if node.superseded_by == item_id),
+        }
+
 
 def _node(item: Item, folded: Folded) -> Node:
-    return Node(item.parent, tuple(item.needs), folded.owner if folded.state == State.CLAIMED and folded.owner else "")
+    closure = folded.closure
+    return Node(item.parent, tuple(item.needs), folded.owner if folded.state == State.CLAIMED and folded.owner else "", item.discovered_from,
+                str(closure.get("duplicate_of") or "") if closure is not None else "", str(closure.get("superseded_by") or "") if closure is not None else "")
 
 
 def _signature(path: Path, directory: bool) -> tuple[str, int]:
@@ -108,17 +131,18 @@ def _persist(path: Path, records: dict[str, list[object]]) -> None:
 
 
 def _record(item_signature: str, events_signature: str, racy: bool, node: Node) -> list[object]:
-    return [item_signature, events_signature, RACY if racy else "", node.parent, list(node.needs), node.claimed_by]
+    return [item_signature, events_signature, RACY if racy else "", node.parent, list(node.needs), node.claimed_by, node.discovered_from,
+            node.duplicate_of, node.superseded_by]
 
 
 def _usable(record: list[object] | None, item_signature: str, events_signature: str) -> Node | None:
     """The record's node when it was read from exactly these files and was not racy."""
-    if record is None or len(record) != 6 or record[0] != item_signature or record[1] != events_signature or record[2] == RACY:
+    if record is None or len(record) != 9 or record[0] != item_signature or record[1] != events_signature or record[2] == RACY:
         return None
-    parent, needs, claimed = record[3], record[4], record[5]
-    if not isinstance(parent, str) or not isinstance(needs, list) or not isinstance(claimed, str):
+    parent, needs, claimed, discovered, duplicate, superseded = record[3:9]
+    if not isinstance(parent, str) or not isinstance(needs, list) or not all(isinstance(text, str) for text in (claimed, discovered, duplicate, superseded)):
         return None
-    return Node(parent, tuple(str(need) for need in needs), claimed)
+    return Node(parent, tuple(str(need) for need in needs), str(claimed), str(discovered), str(duplicate), str(superseded))
 
 
 def current(store: Path | None, ids: list[str], item_file: Callable[[str], Path], events_dirs: Callable[[str], list[Path]], read: Read,

@@ -39,9 +39,9 @@ def limit_type(value: str) -> int:
 
 
 def register(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
-    show = commands.add_parser("show", help="show one item with derived edges and evidence")
-    show.add_argument("item", help="item id or alias")
-    show.add_argument("--json", action="store_true", help="machine-readable output")
+    show = commands.add_parser("show", help="show items with derived edges and evidence")
+    show.add_argument("item", nargs="+", help="item id or alias (several: one answer each, in order)")
+    show.add_argument("--json", action="store_true", help="machine-readable output (several items: one JSON document per line)")
 
     list_ = commands.add_parser("list", help="list items, actionable work first")
     list_.add_argument("--kind", choices=["epic", "issue", "task"], help="only this kind")
@@ -87,9 +87,15 @@ def run(arguments: argparse.Namespace) -> bool:
     if command not in ("show", "list", "ready", "blocked", "graph"):
         return False
     config = ledger_config.load()
-    snapshot = snapshot_for(config)
+    snapshot = scoped_snapshot_for(config) if command == "show" else snapshot_for(config)
     if command == "show":
-        show(config, snapshot, arguments.item, arguments.json)
+        references = list(dict.fromkeys(arguments.item))
+        for reference in references:  # every id is resolved before anything prints
+            snapshot.ledger.resolve(reference, list(snapshot.items))
+        for number, reference in enumerate(references):
+            if number and not arguments.json:
+                print()
+            show(config, snapshot, reference, arguments.json)
     elif command == "list":
         list_items(snapshot, arguments, arguments.json)
     elif command == "ready":
@@ -117,6 +123,12 @@ def run(arguments: argparse.Namespace) -> bool:
 
 def snapshot_for(config: Config) -> Snapshot:
     return ledger_check.read_snapshot(cmd_items.ledger_for(config))
+
+
+def scoped_snapshot_for(config: Config) -> Snapshot:
+    """The lazy snapshot for a read of named items: each item, its events and its fold are read when first asked for, so the cost is what
+    the read touches; damage in an item it never reads is `qew check`'s to report."""
+    return cmd_items.ledger_for(config).snapshot()
 
 
 def print_rows(snapshot: Snapshot, ids: list[str], as_json: bool, work_state: bool = False, progress: bool = False, bodies: bool = False) -> None:

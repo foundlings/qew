@@ -752,11 +752,11 @@ class Snapshot:
         return sum(1 for folded in self.folds.values() if folded.state == State.CLAIMED and folded.owner == who)
 
     @cached_property
-    def derived(self) -> dict[str, tuple[State | None, tuple[str, ...]]]:
-        """item id -> (effective state, holders); an epic is in progress while a direct child is claimed."""
+    def derived(self) -> Mapping[str, tuple[State | None, tuple[str, ...]]]:
+        """item id -> (effective state, holders); an epic is in progress while a direct child is claimed. A lazy snapshot answers one item at a time."""
         from qew import epic_claims
 
-        return epic_claims.derive(self)
+        return epic_claims.derive(self) if self.index is None else epic_claims.Lazy(self)
 
 
 def open_ledger(path: Path, prefix: str) -> Ledger:

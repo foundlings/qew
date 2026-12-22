@@ -41,6 +41,15 @@ class LinksWalk(unittest.TestCase):
         self.assertTrue(shown["declared"])
         self.assertIsNone(shown["no_item"])
 
+    def test_several_numbers_are_answered_in_one_call_and_an_unknown_one_refuses_all(self) -> None:
+        """Prevents a coordinator paying one process (and one ledger read) per pull request: one JSON document per line, in order."""
+        self.assertEqual(self.w.open(self.other, "--related", self.other).code, 0)
+        run = self.w.qew("pr", "links", "2", "1", "--json")
+        self.assertEqual(run.code, 0, run)
+        self.assertEqual([json.loads(line)["number"] for line in run.out.splitlines()], [2, 1])
+        refused = self.w.qew("pr", "links", "1", "99", "--json")
+        self.assertNotEqual(refused.code, 0)
+
     def test_commas_and_several_ids_per_flag_are_split(self) -> None:
         """Prevents a list `A,B` being read as one unknown item."""
         run = self.w.qew("pr", "link", "1", "--closes", f"{self.main},{self.other}")

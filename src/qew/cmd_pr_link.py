@@ -42,8 +42,8 @@ def register(sub: argparse._SubParsersAction[argparse.ArgumentParser], target_he
     migrate.add_argument("--offline", action="store_true", help="read nothing from the forge: open pull requests keep every recorded item as remains, flagged box state unknown")
     migrate.add_argument("--max-forge-calls", type=int, default=300, metavar="N", help="forge reads allowed (only open pull requests are read; default 300); the rest are flagged")
     migrate.add_argument("--json", action="store_true", help="machine-readable output")
-    links = sub.add_parser("links", help="show a pull request's link declaration")
-    links.add_argument("number", type=int, help="pull request number")
+    links = sub.add_parser("links", help="show pull requests' link declarations")
+    links.add_argument("number", type=int, nargs="+", help="pull request number (several: one answer each, in order)")
     links.add_argument("--target", help=target_help)
     links.add_argument("--json", action="store_true", help="machine-readable output")
 
@@ -235,11 +235,15 @@ def _fields(declaration: pr_links.Declaration) -> dict[str, object]:
 
 
 def show(config: Config, arguments: argparse.Namespace) -> str:
-    ledger, _, record = _record(config, arguments.number, arguments.target)
-    declaration = pr_links.load(ledger, record.mirror_file) if ledger.schema >= pr_links.LINKS_SCHEMA else pr_links.Declaration()
-    if arguments.json:
-        return json.dumps({"number": record.number, **_fields(declaration), "schema_version": SCHEMA_VERSION}, sort_keys=True)
-    return f"pr #{record.number}: {describe(declaration)}"
+    lines: list[str] = []
+    for number in dict.fromkeys(arguments.number):
+        ledger, _, record = _record(config, number, arguments.target)
+        declaration = pr_links.load(ledger, record.mirror_file) if ledger.schema >= pr_links.LINKS_SCHEMA else pr_links.Declaration()
+        if arguments.json:
+            lines.append(json.dumps({"number": record.number, **_fields(declaration), "schema_version": SCHEMA_VERSION}, sort_keys=True))
+        else:
+            lines.append(f"pr #{record.number}: {describe(declaration)}")
+    return "\n".join(lines)
 
 
 def migrate(config: Config, arguments: argparse.Namespace) -> str:
