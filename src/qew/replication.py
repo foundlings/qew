@@ -237,12 +237,13 @@ def _session(arguments: argparse.Namespace, verb: str | None, arm: bool) -> Gene
             return
         yield from _sync_session(config, repo, committing, replicating, not getattr(arguments, "dry_run", False))
         return
+    fetch = repo.fetch_remote(rep.timeout_s) if replicating and verb != "resolve" else None  # the network wait is spent before the lock, never while holding it
     with _lock(config, "lock", verb):
         repo.exclude_cache()
         if committing:
             _recover(repo, deferred=True)
         if replicating and verb != "resolve":  # resolve settles a conflict the fetch would only re-raise
-            _note(config, repo.fetch_merge(rep.timeout_s), repo.last_failure)
+            _note(config, repo.fetch_merge(rep.timeout_s, fetched=fetch == "ok") if fetch != "offline" else fetch, repo.last_failure)
             (config.ledger_path / ".qew" / ("last-fetch" if repo.remote == "origin" else f"last-fetch-{repo.remote}")).touch()
         ledger_store.journal_start()
         _HOLDING = True
@@ -355,12 +356,13 @@ def _sync_session(config: Config, repo: LedgerRepo, committing: bool, replicatin
     """Sync takes the lock only to commit: forge calls can be slow and must never block other writers."""
     global _ACTIVE
     rep = config.replication
+    fetch = repo.fetch_remote(rep.timeout_s) if replicating else None
     with _lock(config, "lock", "sync"):
         repo.exclude_cache()
         if committing:
             _recover(repo, deferred=True)
-        if replicating:
-            repo.fetch_merge(rep.timeout_s)
+        if replicating and fetch != "offline":
+            repo.fetch_merge(rep.timeout_s, fetched=fetch == "ok")
     ledger_store.journal_start()
     _ACTIVE = (config, repo, committing, replicating)
     try:

@@ -103,7 +103,10 @@ class World:
 
     def ledger_log(self, path: Path | None = None) -> list:
         """Commit subjects of the ledger checkout, newest first, up to its first commit."""
-        out = git(path or self.ledger, "log", "--format=%s", "main")
+        where = path or self.ledger
+        if (where / ".jj").is_dir():
+            jj(where, "--ignore-working-copy", "git", "export")  # jj 0.48 leaves the git branch behind after a write that skips the working copy
+        out = git(where, "log", "--format=%s", "main")
         return out.splitlines()
 
     def ledger_dirty(self, path: Path | None = None) -> list:

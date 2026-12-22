@@ -5,6 +5,7 @@ then waits for the worker, and the worker waits for them), and a push over the n
 Seen live: detached syncs held `push.lock` for 30 minutes while 11 writers queued.
 """
 
+import argparse
 from contextlib import AbstractContextManager, contextmanager
 import tempfile
 import unittest
@@ -31,7 +32,13 @@ class StubRepo(LedgerRepo):
         return None
 
     @override
-    def fetch_merge(self, timeout: float) -> str:
+    def fetch_remote(self, timeout: float) -> str:
+        self.log.append("fetch")
+        return "ok"
+
+    @override
+    def fetch_merge(self, timeout: float, fetched: bool = False) -> str:
+        self.log.append("merge")
         return ""
 
     @override
@@ -75,9 +82,21 @@ class SyncLockOrderWalk(unittest.TestCase):
             next(session)
             with self.assertRaises(StopIteration):
                 next(session)
-        self.assertEqual(self.log[:2] + self.log[-1:], ["+lock", "-lock", "-push.lock"])  # the first section holds lock, the fetch
-        finishing = self.log[2:]
+        self.assertEqual(self.log[:4] + self.log[-1:], ["fetch", "+lock", "merge", "-lock", "-push.lock"])  # the network fetch precedes the lock; only the merge is held
+        finishing = self.log[4:]
         self.assertEqual(finishing, ["+lock", "+push.lock", "commit", "-push.lock", "-lock", "+push.lock", "push", "-push.lock"])
+
+    def test_a_writer_fetches_before_it_takes_the_write_lock(self) -> None:
+        """Prevents every write holding the lock across `jj git fetch`: seven sessions writing queued for minutes behind each other's fetches."""
+        (self.config.ledger_path / ".qew").mkdir()
+        (self.config.ledger_path / "qew-ledger.toml").write_text("", encoding="utf-8")
+        with self.patched(), mock.patch.object(replication.ledger_config, "load", return_value=self.config), \
+                mock.patch.object(replication.ledger_store, "actor"), mock.patch.object(replication, "LedgerRepo", return_value=self.repo), \
+                mock.patch.object(replication.ledger_store, "journal_start"), mock.patch.object(replication.ledger_store, "journal_take", return_value=[]), \
+                mock.patch.object(replication.op_gc, "start"), mock.patch.object(replication, "_arm_miss_pull"):
+            with replication.session(argparse.Namespace(command="create", dry_run=False)):
+                self.log.append("write")
+        self.assertEqual(self.log[:5], ["fetch", "+lock", "merge", "write", "-lock"])
 
     def test_a_checkpoint_takes_lock_before_push_lock(self) -> None:
         """Prevents the same wait amplification at each checkpoint commit."""

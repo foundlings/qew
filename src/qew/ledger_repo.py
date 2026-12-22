@@ -9,7 +9,7 @@ import re
 import shutil
 import subprocess
 import time
-from contextlib import AbstractContextManager
+from contextlib import AbstractContextManager, nullcontext
 from collections.abc import Sequence
 
 from qew import filelock, fsmonitor, snapshot_reuse, trace
@@ -59,10 +59,10 @@ def _expand_rename(text: str) -> list[str]:
 # git (and jj through its git backend) report a held repository lock this way; the lock is a sentinel file, not a
 # kernel lock, so a crashed git leaves it behind. qew waits for a live one, names a dead one, and never deletes it.
 LOCK_ERROR = re.compile(r"Unable to create '[^']*\.lock'|Another git process seems to be running|cannot lock ref|unable to lock|could not lock|Failed to lock"
-                        r"|The lockfile at '[^']*\.lock'", re.IGNORECASE)  # the last is jj's own (gix) wording for a held or dead ref lock
+                        r"|The lockfile at ['\"][^'\"]*\.lock['\"]", re.IGNORECASE)  # the last is jj's own (gix) wording for a held or dead ref lock; jj 0.48 quotes the path with "
 TRANSIENT_ERROR = re.compile(r"Could not persist loose object", re.IGNORECASE)  # `jj util gc` pruned an object directory as jj wrote into it: asking again works
 TRANSIENT_RETRY_S = 10.0
-LOCK_PATH = re.compile(r"(?:Unable to create|The lockfile at) '([^']*\.lock)'", re.IGNORECASE)
+LOCK_PATH = re.compile(r"(?:Unable to create|The lockfile at) ['\"]([^'\"]*\.lock)['\"]", re.IGNORECASE)
 STALE_AFTER_S = 60.0
 DEFAULT_REPO_LOCK_WAIT_S = 20.0
 
@@ -448,14 +448,41 @@ class LedgerRepo:
             self.commit(stray, f"qew: recover {len(stray)} files", sweep=False)
 
     # -- replication (best effort; the caller decides what a failure means)
-    @trace.traced("ledger fetch+merge")
-    def fetch_merge(self, timeout: float) -> str:
-        """Bring remote commits in. Returns `ok`, `no-remote` or `offline`; a real conflict raises `LedgerConflict`."""
+    @trace.traced("ledger fetch")
+    def fetch_remote(self, timeout: float) -> str:
+        """Only the network half of `fetch_merge`: bring the remote's commits into the repository without touching the branch or the
+        working copy, so a writer can do it before it takes the write lock. Returns `ok`, `no-remote` or `offline`."""
         if not self.has_remote():
             return "no-remote"
         try:
             with self._remote_refs():
-                result = self._git_fetch_merge(timeout) if self.vcs == "git" else self._jj_fetch_merge(timeout)
+                return self._fetch(timeout)
+        except CommandTimeout as slow:
+            self.last_failure = str(slow)
+            return "offline"
+
+    def _fetch(self, timeout: float) -> str:
+        if self.vcs == "git":
+            try:
+                fetched = self.run(["git", "fetch", "-q", self.remote], timeout=timeout, check=False)
+            except QewError:
+                return "offline"
+        else:
+            fetched = self.run([*JJ_READ, "git", "fetch", "--remote", self.remote], timeout=timeout, check=False)
+        if fetched.returncode != 0:
+            self._remember_failure(fetched)
+            return "offline"
+        return "ok"
+
+    @trace.traced("ledger fetch+merge")
+    def fetch_merge(self, timeout: float, fetched: bool = False) -> str:
+        """Bring remote commits in. Returns `ok`, `no-remote` or `offline`; a real conflict raises `LedgerConflict`. `fetched` says
+        `fetch_remote` just succeeded, so only the local merge is left and no network call is made."""
+        if not self.has_remote():
+            return "no-remote"
+        try:
+            with nullcontext() if fetched else self._remote_refs():
+                result = self._git_fetch_merge(timeout, fetched) if self.vcs == "git" else self._jj_fetch_merge(timeout, fetched)
         except CommandTimeout as slow:
             self.last_failure = str(slow)
             return "offline"
@@ -575,13 +602,8 @@ class LedgerRepo:
         self._marker().unlink(missing_ok=True)
         return Resolution(take, discarded)
 
-    def _git_fetch_merge(self, timeout: float) -> str:
-        try:
-            fetched = self.run(["git", "fetch", "-q", self.remote], timeout=timeout, check=False)
-        except QewError:
-            return "offline"
-        if fetched.returncode != 0:
-            self._remember_failure(fetched)
+    def _git_fetch_merge(self, timeout: float, fetched: bool = False) -> str:
+        if not fetched and self._fetch(timeout) == "offline":
             return "offline"
         remote = f"{self.remote}/{self.branch}"
         if self.run(["git", "rev-parse", "--verify", "-q", remote], check=False).returncode != 0:
@@ -622,10 +644,8 @@ class LedgerRepo:
         out = self.run([*JJ_READ, "log", "--no-graph", "-r", revset, "-T", 'commit_id ++ "\n"']).stdout
         return out.split()
 
-    def _jj_fetch_merge(self, timeout: float) -> str:
-        fetched = self.run([*JJ_READ, "git", "fetch", "--remote", self.remote], timeout=timeout, check=False)
-        if fetched.returncode != 0:
-            self._remember_failure(fetched)
+    def _jj_fetch_merge(self, timeout: float, fetched: bool = False) -> str:
+        if not fetched and self._fetch(timeout) == "offline":
             return "offline"
         remote = self._jj_ids(f'remote_bookmarks(exact:"{self.branch}", exact:"{self.remote}")')
         sides = self._jj_ids(f'bookmarks(exact:"{self.branch}")')
@@ -690,6 +710,8 @@ class LedgerRepo:
             return "no-remote"
         try:
             with self._remote_refs():
+                if self.unpushed() == 0:
+                    return "ok"  # a push that held the remote lock before this one carried every commit waiting: one push serves them all
                 if self.vcs == "git":
                     pushed = self.run(["git", "push", "-q", self.remote, f"{self.branch}:{self.branch}"], timeout=timeout, check=False)
                 else:
