@@ -48,7 +48,7 @@ def remote_error(config: Config) -> str | None:
 
 
 def last_sync(ledger: Ledger, slug: str, item_ids: Sequence[str]) -> str | None:
-    stamps = [m.get("synced_at", "") for item_id in item_ids for m in ledger.load_mirrors(item_id) if m["_target"] == slug]
+    stamps = [m.get("synced_at", "") for records in ledger.mirrors_by_item(item_ids).values() for m in records if m["_target"] == slug]
     return max(stamps, default="") or None
 
 
@@ -77,8 +77,8 @@ def collect(config: Config) -> JsonObject:
     repo = LedgerRepo(config.ledger_path, config.replication.branch)
     mirrors = mirrors_with_boards(ledger, config)
     pending = pending_by_target(ledger, mirrors)
-    ids = ledger.item_ids()
     snapshot = ledger.snapshot()
+    ids = list(snapshot.items)
     divergences = [
         _contested(item_id, e, snapshot.folds[item_id].owner) if e.type == "claimed" else
         {"id": e.id, "item": item_id, "target": e.get("target"), "field": e.get("field"),

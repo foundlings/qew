@@ -102,8 +102,17 @@ _stamped: dict[str, float] = {}  # when each items directory was last stamped by
 _changed: dict[str, set[str]] = {}  # item stems this process wrote or removed since the last scan
 
 
+_writes = 0  # every ledger write this process made; a build kept from before it is stale
+
+
+def writes() -> int:
+    return _writes
+
+
 def note_change(path: Path) -> None:
     """This process wrote or removed `path`: an item file is re-read on the next scan, not the whole directory."""
+    global _writes
+    _writes += 1
     if path.name != ITEM_FILE:
         return
     if path.parent.parent.name == "items":

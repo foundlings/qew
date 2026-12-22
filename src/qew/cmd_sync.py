@@ -212,6 +212,7 @@ def pending_by_target(ledger: Ledger, mirrors: list[Mirror], only: None | str | 
     snapshot = ledger.snapshot()
     wanted = [only] if isinstance(only, str) else list(only or ())
     chosen = {ledger.resolve(one, list(snapshot.items)) for one in wanted}
+    mirrored = ledger.mirrors_by_item(snapshot.items)
     result = {}
     for mirror in mirrors:
         slug = ledger_config.mirror_slug(mirror)
@@ -219,7 +220,7 @@ def pending_by_target(ledger: Ledger, mirrors: list[Mirror], only: None | str | 
         for item_id in sync_plan.topological(snapshot, sync_plan.selected(snapshot, mirror.select)):
             if chosen and item_id not in chosen:
                 continue
-            record = next((m for m in ledger.load_mirrors(item_id) if m["_target"] == slug), None)
+            record = next((m for m in mirrored[item_id] if m["_target"] == slug), None)
             events = snapshot.events[item_id]
             if record is None:
                 rows.append(("create", item_id))

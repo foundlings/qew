@@ -32,7 +32,7 @@ class OneBuildWalk(unittest.TestCase):
             builds[0] += 1
             return original(self, verify)
 
-        with mock.patch.object(ledger_store, "ADAPT_AFTER", AFTER, create=True), mock.patch.object(Ledger, "_assemble", counting):
+        with ledger_store.sharing(), mock.patch.object(ledger_store, "ADAPT_AFTER", AFTER, create=True), mock.patch.object(Ledger, "_assemble", counting):
             first, second = ledger.snapshot(lazy=True), ledger.snapshot(lazy=True)
             self.assertEqual(len(list(first.items.values())), ITEMS)
             self.assertEqual(len(list(second.items.values())), ITEMS)
@@ -41,7 +41,7 @@ class OneBuildWalk(unittest.TestCase):
     def test_a_write_between_two_snapshots_is_seen_by_the_second(self) -> None:
         """Prevents the shared build serving a stale ledger after this process wrote."""
         ledger = open_ledger(self.world.ledger, "TST")
-        with mock.patch.object(ledger_store, "ADAPT_AFTER", AFTER, create=True):
+        with ledger_store.sharing(), mock.patch.object(ledger_store, "ADAPT_AFTER", AFTER, create=True):
             self.assertEqual(len(list(ledger.snapshot(lazy=True).items.values())), ITEMS)
             ledger_store.discard(ledger.item_path(self.ids[0]))
             self.assertEqual(len(list(ledger.snapshot(lazy=True).items.values())), ITEMS - 1)

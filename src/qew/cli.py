@@ -374,11 +374,13 @@ def main(argv: Sequence[str] | None = None) -> int:
 
         with remote_options.session(arguments), ledger_config.old_layout_allowed(arguments.command == "migrate-layout"), replication.session(arguments):
             try:
-                _run(arguments)
+                with ledger_store.sharing():
+                    _run(arguments)
             except NotFound:
                 if not ledger_store.pulled_on_miss():  # another machine's work may not be here yet: fetch once, whatever the interval
                     raise
-                _run(arguments)
+                with ledger_store.sharing():
+                    _run(arguments)
     except QewError as error:
         print(f"qew: {error}", file=sys.stderr)
         return error.exit_code

@@ -12,7 +12,8 @@ import threading
 import tomllib
 from pathlib import Path
 from typing import Any, cast
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Generator, Iterable, Mapping
+from contextlib import contextmanager
 
 from qew import attachments, evidence_header, ledger_aliases, ledger_index, ledger_layout, snapshot_cache, snapshot_reuse, trace
 from qew.errors import NotFound, QewError
@@ -38,6 +39,24 @@ def _parallel[T](read: Callable[[str], T], names: list[str]) -> list[T]:
         return [read(name) for name in names]
     with ThreadPoolExecutor(max_workers=SNAPSHOT_READERS) as pool:
         return list(pool.map(read, names))
+_SHARING = False  # inside `sharing()`: one command run, whose reads may reuse what an earlier read of the unchanged ledger built
+
+
+@contextmanager
+def sharing() -> Generator[None]:
+    """One command run: its snapshots and mirror reads share a build until the run writes. Never kept across runs (another process may write)."""
+    global _SHARING
+    _SHARING = True
+    try:
+        yield
+    finally:
+        _SHARING = False
+        _FULL.clear()
+        _MIRRORS.clear()
+
+
+_FULL: dict[str, tuple[int, Snapshot]] = {}  # ledger path -> (writes at the build, the full snapshot)
+_MIRRORS: dict[str, tuple[int, dict[str, list[MirrorRecord]]]] = {}  # ledger path -> (writes at the read, mirrors by item)
 ADAPT_AFTER = 200  # single reads of a lazy snapshot before it builds everything at once
 _INTENTS = threading.Lock()  # sync workers add and clear creating intents in one shared file
 
@@ -125,9 +144,12 @@ class Ledger:
     def item_ids(self) -> list[str]:
         if not self.items_dir.is_dir():
             return []
-        stale = self.aliases().superseded
-        with trace.phase("list items"):
-            return sorted(path.name for path in self.homes_in(self.items_dir) if (path / ITEM_FILE).is_file() and path.name not in stale)
+        cache = snapshot_cache.for_ledger(self.path)
+        with trace.phase("list items"):  # the alias index names every directory holding an item file: no stat per item
+            stale = ledger_aliases.scan(
+                self.items_dir, (lambda: cache.items(self.items_dir, self._raw_item, False, self.sharded)) if cache is not None else None,
+                self.sharded, fresh=True).superseded
+            return [name for name in ledger_aliases.known_stems(self.items_dir) if name not in stale]
 
     def item_path(self, item_id: str) -> Path:
         """The item file: `items/<ID>/item.md`; the id is only in the directory name."""
@@ -222,6 +244,20 @@ class Ledger:
     def load_events(self, item_id: str) -> list[Event]:
         homes = [item_id, *self.aliases().of(item_id)]
         return self._events_of(item_id, homes, {home: self._event_rows(self.home(self.events_dir, home)) for home in homes})
+
+    def mirrors_by_item(self, item_ids: Iterable[str]) -> dict[str, list[MirrorRecord]]:
+        """`load_mirrors` of every item in one pass: only the items with a mirror directory are read, and the answer is kept until
+        this process writes (a read verb asks it for each of its questions)."""
+        key = str(self.path)
+        everyone = list(item_ids)
+        kept = _MIRRORS.get(key)
+        if _SHARING and kept is not None and kept[0] == ledger_aliases.writes() and all(item_id in kept[1] for item_id in everyone):
+            return {item_id: kept[1][item_id] for item_id in everyone}
+        present = {path.name for path in self.homes_in(self.mirrors_dir)}
+        found = {item_id: self.load_mirrors(item_id) if present.intersection((item_id, *self.aliases().of(item_id))) else [] for item_id in everyone}
+        if _SHARING:
+            _MIRRORS[key] = (ledger_aliases.writes(), found)
+        return found
 
     def load_mirrors(self, item_id: str) -> list[MirrorRecord]:
         """Mirror records: the committed identity merged with the item's committed baseline."""
@@ -398,7 +434,12 @@ class Ledger:
 
             def everything() -> Snapshot:
                 if not built:
-                    built.append(self._build(False))
+                    kept = _FULL.get(str(self.path))
+                    if kept is None or kept[0] != ledger_aliases.writes():  # a second snapshot of an unchanged ledger reuses the first build
+                        kept = (ledger_aliases.writes(), self._build(False))
+                        if _SHARING:
+                            _FULL[str(self.path)] = kept
+                    built.append(kept[1])
                 return built[0]
 
             items = AdaptiveMap(ids, {}, {item_id: (lambda item_id=item_id: one(item_id)[0]) for item_id in ids},  # bound per item
@@ -874,6 +915,7 @@ def _write_local(path: Path, text: str) -> None:
     temporary = path.with_name(f".{path.name}.{os.getpid()}.tmp")
     temporary.write_text(text, encoding="utf-8")
     os.replace(temporary, path)
+    ledger_aliases.note_change(path)
 
 
 def _write(path: Path, text: str, exclusive: bool) -> None:
