@@ -19,8 +19,8 @@ class PrsOwnedWalk(unittest.TestCase):
         orphan.parent.mkdir(parents=True)
         orphan.write_text('{"at": "2026-12-10T01:25:57Z", "by": "x", "item": "0000000aa", "role": "closes", "type": "link"}\n', encoding="utf-8")
         world.create("--title", "Next", "--draft")
+        self.assertEqual(world.ledger_dirty(), [])  # first: a jj ledger exports its branch to git on the next jj command
         self.assertTrue(any("qew: recover 1 files" in subject for subject in world.ledger_log()[:2]), world.ledger_log())
-        self.assertEqual(world.ledger_dirty(), [])
 
 
 @unittest.skipUnless(jj_available(), "jj is not installed")
