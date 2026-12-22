@@ -43,7 +43,7 @@ class TraceCommandsWalk(unittest.TestCase):
         holder.start()
         self.addCleanup(holder.join)
         self.assertTrue(taken.wait(5))
-        threading.Timer(1.0, release.set).start()
+        threading.Timer(3.0, release.set).start()  # outlasts the fetch a write now makes before it queues, even on a loaded machine
         run = world.run("create", "--title", "queued", "--draft", env={"QEW_TRACE": "1", "QEW_LOCK_WAIT_S": "20"})
         self.assertEqual(run.returncode, 0, run.stderr)
         waited = re.search(r"\+\s*([\d.]+)s lock lock wait .*evidence", run.stderr)
