@@ -21,6 +21,8 @@ def _open_declarations(snapshot: Snapshot, skip: set[int]) -> dict[int, tuple[st
         number = mirror.get("number")
         if mirror.get("state", "open") in ("merged", "closed") or number in skip:
             continue
+        if "merged_seen" in pr_links.event_types(ledger, mirror["_target"]):
+            continue  # a landing records `merged_seen`, and the mirror's own state follows only with the next forge sync: it is history
         found[number] = (host, pr_links.load(ledger, mirror["_target"]))
     return found
 
