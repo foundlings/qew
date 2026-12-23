@@ -149,6 +149,16 @@ def _only_in_flight(problems: list[str]) -> bool:
     return all(problem.endswith(ledger_invariants.ORPHAN) for problem in problems)
 
 
+SHOWN_IN_REFUSAL = 5
+
+
+def refusal(problems: list[str]) -> QewError:
+    """The refusal of a command that needs a sound ledger: the first problems by name, then the command that lists the rest."""
+    more = f"\n  (and {len(problems) - SHOWN_IN_REFUSAL} more)" if len(problems) > SHOWN_IN_REFUSAL else ""
+    listed = "".join(f"\n  {problem}" for problem in problems[:SHOWN_IN_REFUSAL])
+    return QewError(f"the ledger has {len(problems)} problem(s):{listed}{more}\nrun `qew check`", 1)
+
+
 LOOKS = 3  # passes over a ledger that changed under the check
 
 

@@ -126,7 +126,7 @@ def sync_command(config: Config, wanted: str | None, item: None | str | Sequence
     with trace.phase("ledger check"):
         problems = [p for p in ledger_check.check(ledger, deep=False) if not p.startswith("contradiction:") and "actor is not a single token" not in p]
     if problems:
-        raise QewError(f"the ledger has {len(problems)} problem(s); run `qew check`", 1)
+        raise ledger_check.refusal(problems)
     mirrors = choose(mirrors_with_boards(ledger, config), wanted)
     if not mirrors:
         if not dry_run and wanted is None:

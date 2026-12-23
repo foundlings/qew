@@ -75,7 +75,7 @@ def migrate(config: Config, wanted: str, remove_old: bool,
         return f"{slug} is already the primary"
     problems = ledger_check.check(ledger)
     if problems:
-        raise QewError(f"the ledger has {len(problems)} problem(s); run `qew check`", 1)
+        raise ledger_check.refusal(problems)
     target = Target(chosen, slug, build(chosen))
     try:
         report = restore_target(ledger, target, config)
