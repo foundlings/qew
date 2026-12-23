@@ -165,6 +165,10 @@ class SnapshotCache:
         except (sqlite3.Error, OSError):
             pass
 
+    # -- the commit the cache was last made current at
+    def stored_head(self) -> str:
+        return ""
+
     # -- items
     def items(self, items_dir: Path, read: Callable[[str], str], verify: bool = False, sharded: bool = False) -> dict[str, str]:
         """The text of every item file by directory name, reading only the files whose stat changed (all of them when `verify`)."""
