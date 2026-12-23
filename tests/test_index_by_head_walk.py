@@ -82,6 +82,22 @@ class IndexByHeadWalk(unittest.TestCase):
             self.assertEqual(stats, 0)
         self.assertEqual(json.loads((self.world.ledger / ".qew" / "index.json").read_text())["head"], stored)
 
+    def test_an_index_without_a_commit_gets_one_even_while_the_lock_stays_held(self) -> None:
+        """Prevents an index stored by an older version (no commit) staying on the stat path for ever when writers never pause."""
+        self.show(self.epic)
+        self.show(self.epic)
+        index = self.world.ledger / ".qew" / "index.json"
+        document = json.loads(index.read_text())
+        document["head"] = ""
+        index.write_text(json.dumps(document))
+        with filelock.hold(self.world.ledger / ".qew" / "lock", "test"):
+            stats, _ = self.stats_during(self.epic)
+            self.assertGreater(stats, 0)
+            self.assertTrue(json.loads(index.read_text())["head"])
+            stats, shown = self.stats_during(self.epic)
+            self.assertEqual(stats, 0)
+            self.assertEqual(sorted(row["id"] for row in shown["children"]), sorted([self.base, self.top]))
+
     def test_the_stat_scheme_is_still_there_when_asked_for(self) -> None:
         """Prevents the commit key being the only way to see a hand edit: QEW_INDEX_STATS=1 stats every item as before."""
         self.show(self.base)
