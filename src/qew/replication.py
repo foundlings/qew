@@ -238,6 +238,8 @@ def _session(arguments: argparse.Namespace, verb: str | None, arm: bool) -> Gene
         yield from _sync_session(config, repo, committing, replicating, not getattr(arguments, "dry_run", False))
         return
     fetch = repo.fetch_remote(rep.timeout_s) if replicating and verb != "resolve" else None  # the network wait is spent before the lock, never while holding it
+    if fetch == "ok":
+        _fetched_now()
     with _lock(config, "lock", verb):
         repo.exclude_cache()
         if committing:
@@ -499,13 +501,21 @@ def pull(config: Config, held: bool = False, wait_s: float | None = None) -> Pul
 
 
 _MISS_TRIED = False
+_OWN_FETCH_AT: float | None = None  # when this command's own fetch of the ledger remote last succeeded (monotonic seconds)
+MISS_SKIP_S = 10.0  # a miss within this long of the command's own fetch does not fetch again: it could only see what was pushed after the command began
+
+
+def _fetched_now() -> None:
+    global _OWN_FETCH_AT
+    _OWN_FETCH_AT = time.monotonic()
 
 
 def _arm_miss_pull(arguments: argparse.Namespace, held: bool) -> None:
     """Let a lookup that finds no item or pull request fetch the ledger remote once, whatever the fetch interval, and look again.
     Not for a command that has unsaved ledger writes (the fetch would merge into them), nor for an offline or read-only-replica ledger."""
-    global _MISS_TRIED
+    global _MISS_TRIED, _OWN_FETCH_AT
     _MISS_TRIED = False
+    _OWN_FETCH_AT = None
     ledger_store.MISS_HOOK = None
     if arguments.command in ("init", "hook", "status", "conflicts", "unlock", "pull", "sync", "push", "gc") or os.environ.get("QEW_NO_FETCH"):
         return
@@ -521,6 +531,8 @@ def _arm_miss_pull(arguments: argparse.Namespace, held: bool) -> None:
         global _MISS_TRIED
         if _MISS_TRIED or ledger_store.JOURNAL:
             return False
+        if _OWN_FETCH_AT is not None and time.monotonic() - _OWN_FETCH_AT < MISS_SKIP_S:
+            return False  # this command fetched moments ago: the remote has nothing it was ever promised to see
         _MISS_TRIED = True
         try:
             return bool(pull(config, held=held, wait_s=0).commits)
@@ -560,6 +572,8 @@ def _pull_for_read(arguments: argparse.Namespace) -> None:
                 _recover(repo)
                 crashed.unlink(missing_ok=True)
             fetched = repo.fetch_merge(rep.timeout_s)
+            if fetched == "ok":
+                _fetched_now()
             _note(config, fetched, repo.last_failure)
             if fetched == "ok" and repo.unpushed():
                 _note(config, repo.push(rep.timeout_s), repo.last_failure)  # catch up commits made while the remote was unreachable
