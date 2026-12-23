@@ -158,7 +158,7 @@ shape prime: additional_context context_bytes schema_version
   (`ID suspicious title text: zero_width`), as is a claimed epic. Bodies and comments are never read. Over
   4096 bytes is a loud refusal (exit 1); an unreadable ledger is exit 1 (the hook stays silent).
   `--json` prints `additional_context` and the exact `context_bytes`.
-- `qew search TERM... [--limit N] [--json]`: offline search of ids, titles and labels of non-draft items; every
+- `qew search TERM... [--limit N] [--json]`: offline search of ids, titles and labels of non-draft items; every It answers from the edge index (`.qew/index.json`, kept by ledger commit) and reads only the items it prints, so it neither parses every item nor folds every event.
   term must match (ASCII case folded). Best match first (exact title, then whole words, then substring), then
   priority, then id; at most 30 by default (`--limit 0` for all) with `search results capped` on stderr. Bodies
   and comments are never searched or printed; an empty result prints a stderr hint to use `qew triage --search`.

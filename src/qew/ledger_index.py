@@ -26,7 +26,7 @@ from qew.errors import QewError
 from qew.ledger_event import Event, Folded, State
 from qew.ledger_item import Item
 
-FORMAT = 2
+FORMAT = 3
 FILE = "index.json"
 RACY_NS = 2_000_000_000
 REBUILD_FROM = 2000  # more changed items than this are cheaper to read through the full snapshot
@@ -43,6 +43,11 @@ class Node:
     discovered_from: str = ""
     duplicate_of: str = ""  # what a closed item names as its original
     superseded_by: str = ""  # what a closed item names as its replacement
+    title: str = ""  # what `qew search` looks at: no item file is read to search
+    labels: tuple[str, ...] = ()
+    fields: tuple[tuple[str, tuple[str, ...]], ...] = ()
+    priority: int = 0
+    open_to_search: bool = False  # the item has left draft: unapproved text is reachable only through `qew triage`
 
 
 class LedgerIndex:
@@ -96,7 +101,9 @@ class LedgerIndex:
 def _node(item: Item, folded: Folded) -> Node:
     closure = folded.closure
     return Node(item.parent, tuple(item.needs), folded.owner if folded.state == State.CLAIMED and folded.owner else "", item.discovered_from,
-                str(closure.get("duplicate_of") or "") if closure is not None else "", str(closure.get("superseded_by") or "") if closure is not None else "")
+                str(closure.get("duplicate_of") or "") if closure is not None else "", str(closure.get("superseded_by") or "") if closure is not None else "",
+                item.title, tuple(item.labels), tuple((name, tuple(values)) for name, values in item.fields), item.priority,
+                folded.state not in (None, State.DRAFT))
 
 
 def _signature(path: Path, directory: bool) -> tuple[str, int]:
@@ -134,24 +141,31 @@ def _persist(path: Path, records: dict[str, list[object]], head: str) -> None:
 
 def _record(item_signature: str, events_signature: str, racy: bool, node: Node) -> list[object]:
     return [item_signature, events_signature, RACY if racy else "", node.parent, list(node.needs), node.claimed_by, node.discovered_from,
-            node.duplicate_of, node.superseded_by]
+            node.duplicate_of, node.superseded_by, node.title, list(node.labels), [[name, list(values)] for name, values in node.fields], node.priority,
+            node.open_to_search]
 
 
 def _usable(record: list[object] | None, item_signature: str, events_signature: str) -> Node | None:
     """The record's node when it was read from exactly these files and was not racy."""
-    if record is None or len(record) != 9 or record[0] != item_signature or record[1] != events_signature or record[2] == RACY:
+    if record is None or len(record) != 14 or record[0] != item_signature or record[1] != events_signature or record[2] == RACY:
         return None
     return _node_of(record)
 
 
 def _node_of(record: list[object] | None) -> Node | None:
     """The record's node, whatever it was read from; None when the record is damaged."""
-    if record is None or len(record) != 9:
+    if record is None or len(record) != 14:
         return None
-    parent, needs, claimed, discovered, duplicate, superseded = record[3:9]
-    if not isinstance(parent, str) or not isinstance(needs, list) or not all(isinstance(text, str) for text in (claimed, discovered, duplicate, superseded)):
+    parent, needs, claimed, discovered, duplicate, superseded, title, labels, fields, priority, open_to_search = record[3:14]
+    if (not isinstance(parent, str) or not isinstance(needs, list) or not all(isinstance(text, str) for text in (claimed, discovered, duplicate, superseded, title))
+            or not isinstance(labels, list) or not isinstance(fields, list) or not isinstance(priority, int) or not isinstance(open_to_search, bool)):
         return None
-    return Node(parent, tuple(str(need) for need in needs), str(claimed), str(discovered), str(duplicate), str(superseded))
+    try:
+        kept_fields = tuple((str(name), tuple(str(value) for value in values)) for name, values in fields)
+    except (TypeError, ValueError):
+        return None
+    return Node(parent, tuple(str(need) for need in needs), str(claimed), str(discovered), str(duplicate), str(superseded), str(title),
+                tuple(str(label) for label in labels), kept_fields, priority, open_to_search)
 
 
 @dataclass(frozen=True)
