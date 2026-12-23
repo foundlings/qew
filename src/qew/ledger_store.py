@@ -255,7 +255,9 @@ class Ledger:
         if _SHARING and kept is not None and kept[0] == ledger_aliases.writes() and all(item_id in kept[1] for item_id in everyone):
             return {item_id: kept[1][item_id] for item_id in everyone}
         present = {path.name for path in self.homes_in(self.mirrors_dir)}
-        found = {item_id: self.load_mirrors(item_id) if present.intersection((item_id, *self.aliases().of(item_id))) else [] for item_id in everyone}
+        wanted = [item_id for item_id in everyone if present.intersection((item_id, *self.aliases().of(item_id)))]
+        found: dict[str, list[MirrorRecord]] = {item_id: [] for item_id in everyone}
+        found.update(zip(wanted, _parallel(self.load_mirrors, wanted), strict=True))  # the reads wait on the disk: several at once
         if _SHARING:
             _MIRRORS[key] = (ledger_aliases.writes(), found)
         return found
@@ -474,7 +476,7 @@ class Ledger:
             store = self.path / ".qew" if (self.path / ".qew").is_dir() and snapshot_cache.enabled() else None
             index = ledger_index.Lazy(lambda: ledger_index.current(
                 store, ids, self.item_path, lambda item_id: [self.home(self.events_dir, name) for name in (item_id, *aliases.of(item_id))], one,
-                lambda: (everything().items, everything().folds), self._commits(aliases)))
+                lambda: (everything().items, everything().folds, everything().events), self._commits(aliases)))
             return Snapshot(self, cast(dict[str, Item], items), folds, events, index)
 
     def _commits(self, aliases: ledger_aliases.Aliases) -> ledger_index.Commits:

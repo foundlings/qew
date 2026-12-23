@@ -71,7 +71,9 @@ class PendingIndexWalk(unittest.TestCase):
         with mock.patch.dict(os.environ, {"QEW_ACTOR": "tester", "QEW_NO_FETCH": "1"}):
             ledger = cmd_items.ledger_for(ledger_config.load(self.world.code))
             snapshot = ledger.snapshot()
-            nodes = snapshot.edges().nodes  # type: ignore[union-attr]
+            edges = snapshot.edges()
+            assert edges is not None
+            nodes = edges.nodes
             for expression in ("", "kind:issue", "kind:epic", "state:claimed", "state:approved", "label:area:stock", "priority:2",
                                "kind:epic,issue state:approved,claimed", "label:area:stock priority:2"):
                 self.assertEqual(sorted(sync_plan.selected_nodes(nodes, expression)), sorted(sync_plan.selected(ledger.snapshot(lazy=False), expression)), expression)

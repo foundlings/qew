@@ -244,19 +244,22 @@ class SnapshotCache:
     def baseline(self, locate: Callable[[str], Path], home: str, target: str, read: Callable[[Path], tuple[str, str] | None]) -> tuple[str, str] | None:
         """The newest committed baseline (file stem, text) of one item directory and target. One stat of the target directory
         decides: while its signature is what was cached the cached text is used, otherwise the directory is read again. A pull
-        that brings in another machine's baseline adds or removes a file there, so exactly those directories are re-read."""
-        with self._lock:
-            key = (home, target)
-            try:
-                status = os.stat(locate(home) / target)
-            except OSError:
+        that brings in another machine's baseline adds or removes a file there, so exactly those directories are re-read.
+        The stat and the read wait on the disk and run outside the lock, so several items can be asked at once."""
+        key = (home, target)
+        try:
+            status = os.stat(locate(home) / target)
+        except OSError:
+            with self._lock:
                 self._baselines.pop(key, None)
-                return None
-            sig, racy = _stamp(status)
+            return None
+        sig, racy = _stamp(status)
+        with self._lock:
             row = self._baseline_row(key)
-            if row is not None and row[0] == sig and not row[1]:
-                return (row[2], row[3])
-            found = read(locate(home) / target)
+        if row is not None and row[0] == sig and not row[1]:
+            return (row[2], row[3])
+        found = read(locate(home) / target)
+        with self._lock:
             if found is None:
                 self._baselines.pop(key, None)
                 return None
@@ -264,7 +267,7 @@ class SnapshotCache:
             self._baseline_dirty[key] = self._baselines[key]
             if len(self._baseline_dirty) >= FLUSH_EVERY:
                 self.flush_baselines()
-            return found
+        return found
 
     def _baseline_row(self, key: tuple[str, str]) -> tuple[str, int, str, str] | None:
         """The cached baseline of one item and target: from memory, else one row of the database. The events and item texts a full

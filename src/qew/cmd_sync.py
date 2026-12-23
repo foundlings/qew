@@ -208,25 +208,34 @@ def _touched(ledger: Ledger, items: Sequence[str]) -> list[str]:
 
 
 def pending_by_target(ledger: Ledger, mirrors: list[Mirror], only: None | str | Sequence[str] = None) -> dict[str, list[tuple[str, str]]]:
-    """slug -> [(action, item id)]: derived from event ids and mirror files, never queued. `baseline` rows need no forge write."""
+    """slug -> [(action, item id)]: derived from event ids and mirror files, never queued. `baseline` rows need no forge write.
+
+    A lazy snapshot answers from the edge index (each item's kind, state, labels, priority, edges and newest event id) and reads the
+    mirror files of the selected items only; a snapshot without the index (`QEW_NO_LAZY`) answers from its items and events, which is
+    the reference the index must equal."""
     snapshot = ledger.snapshot()
     wanted = [only] if isinstance(only, str) else list(only or ())
     chosen = {ledger.resolve(one, list(snapshot.items)) for one in wanted}
-    mirrored = ledger.mirrors_by_item(snapshot.items)
+    edges = snapshot.edges()
+    nodes = edges.nodes if edges is not None else None
+    selections = {ledger_config.mirror_slug(mirror): (sync_plan.selected_nodes(nodes, mirror.select) if nodes is not None
+                                                      else sync_plan.selected(snapshot, mirror.select)) for mirror in mirrors}
+    mirrored = ledger.mirrors_by_item(sorted({item_id for ids in selections.values() for item_id in ids if not chosen or item_id in chosen}))
     result = {}
-    for mirror in mirrors:
-        slug = ledger_config.mirror_slug(mirror)
+    for slug, ids in selections.items():
         rows = []
-        for item_id in sync_plan.topological(snapshot, sync_plan.selected(snapshot, mirror.select)):
+        ordered = (sync_plan.topological_by(ids, lambda item_id: (*nodes[item_id].needs, nodes[item_id].parent)) if nodes is not None
+                   else sync_plan.topological(snapshot, ids))
+        for item_id in ordered:
             if chosen and item_id not in chosen:
                 continue
             record = next((m for m in mirrored[item_id] if m["_target"] == slug), None)
-            events = snapshot.events[item_id]
+            newest = nodes[item_id].last_event if nodes is not None else (snapshot.events[item_id][-1].id if snapshot.events[item_id] else "")
             if record is None:
                 rows.append(("create", item_id))
             elif "synced_hash" not in record:
                 rows.append(("baseline", item_id))  # no local sync state: a fresh checkout; the pull baselines it, no forge write
-            elif events and record.get("synced_event") != events[-1].id:
+            elif newest and record.get("synced_event") != newest:
                 rows.append(("update", item_id))
         result[slug] = rows
     return result

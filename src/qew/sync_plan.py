@@ -59,11 +59,28 @@ def selected(snapshot: Snapshot, expression: str) -> list[str]:
 
 
 def selected_nodes(nodes: Mapping[str, Node], expression: str) -> list[str]:
-    return []
+    """`selected` over the edge index: the same terms, answered from each item's kind, state, labels and priority without reading the item."""
+    terms = _select_terms(expression)
+    found = []
+    for item_id, node in nodes.items():
+        checks: dict[str, Callable[[str], bool]] = {
+            "label": lambda v, node=node: v in node.labels,
+            "kind": lambda v, node=node: node.kind == v,
+            "state": lambda v, node=node: node.state == v,
+            "priority": lambda v, node=node: str(node.priority) == v,
+        }
+        if all(any(checks[key](option) for option in value.split(",")) for key, value in terms):
+            found.append(item_id)
+    return found
 
 
 def topological(snapshot: Snapshot, ids: list[str]) -> list[str]:
     """Needs and parents before the items that name them (the graph is acyclic after `check`)."""
+    return topological_by(ids, lambda item_id: (*snapshot.items[item_id].needs, snapshot.items[item_id].parent))
+
+
+def topological_by(ids: list[str], dependencies: Callable[[str], Iterable[str]]) -> list[str]:
+    """`topological` for any source of each item's needs and parent (the snapshot's items, or the edge index's nodes)."""
     wanted = set(ids)
     order: list[str] = []
     seen = set()
@@ -78,8 +95,7 @@ def topological(snapshot: Snapshot, ids: list[str]) -> list[str]:
                 continue
             seen.add(item_id)
             stack.append((item_id, True))
-            item = snapshot.items[item_id]
-            for dependency in sorted({*item.needs, *([item.parent] if item.parent else [])}, reverse=True):
+            for dependency in sorted({*dependencies(item_id)} - {""}, reverse=True):
                 if dependency in wanted and dependency not in seen:
                     stack.append((dependency, False))
     return order

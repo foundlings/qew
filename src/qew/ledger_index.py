@@ -26,7 +26,7 @@ from qew.errors import QewError
 from qew.ledger_event import Event, Folded, State
 from qew.ledger_item import Item
 
-FORMAT = 3
+FORMAT = 4
 FILE = "index.json"
 RACY_NS = 2_000_000_000
 REBUILD_FROM = 2000  # more changed items than this are cheaper to read through the full snapshot
@@ -48,6 +48,9 @@ class Node:
     fields: tuple[tuple[str, tuple[str, ...]], ...] = ()
     priority: int = 0
     open_to_search: bool = False  # the item has left draft: unapproved text is reachable only through `qew triage`
+    kind: str = ""  # what a mirror's `select` and `qew sync` ask without reading the item
+    state: str = ""  # the folded state ("" for an item that has none yet)
+    last_event: str = ""  # the id of the newest event: a mirror whose `synced_event` differs has an update pending
 
 
 class LedgerIndex:
@@ -98,12 +101,12 @@ class LedgerIndex:
         }
 
 
-def _node(item: Item, folded: Folded) -> Node:
+def _node(item: Item, folded: Folded, events: list[Event]) -> Node:
     closure = folded.closure
     return Node(item.parent, tuple(item.needs), folded.owner if folded.state == State.CLAIMED and folded.owner else "", item.discovered_from,
                 str(closure.get("duplicate_of") or "") if closure is not None else "", str(closure.get("superseded_by") or "") if closure is not None else "",
                 item.title, tuple(item.labels), tuple((name, tuple(values)) for name, values in item.fields), item.priority,
-                folded.state not in (None, State.DRAFT))
+                folded.state not in (None, State.DRAFT), item.kind.value, folded.state.value if folded.state else "", events[-1].id if events else "")
 
 
 def _signature(path: Path, directory: bool) -> tuple[str, int]:
@@ -142,30 +145,31 @@ def _persist(path: Path, records: dict[str, list[object]], head: str) -> None:
 def _record(item_signature: str, events_signature: str, racy: bool, node: Node) -> list[object]:
     return [item_signature, events_signature, RACY if racy else "", node.parent, list(node.needs), node.claimed_by, node.discovered_from,
             node.duplicate_of, node.superseded_by, node.title, list(node.labels), [[name, list(values)] for name, values in node.fields], node.priority,
-            node.open_to_search]
+            node.open_to_search, node.kind, node.state, node.last_event]
 
 
 def _usable(record: list[object] | None, item_signature: str, events_signature: str) -> Node | None:
     """The record's node when it was read from exactly these files and was not racy."""
-    if record is None or len(record) != 14 or record[0] != item_signature or record[1] != events_signature or record[2] == RACY:
+    if record is None or len(record) != 17 or record[0] != item_signature or record[1] != events_signature or record[2] == RACY:
         return None
     return _node_of(record)
 
 
 def _node_of(record: list[object] | None) -> Node | None:
     """The record's node, whatever it was read from; None when the record is damaged."""
-    if record is None or len(record) != 14:
+    if record is None or len(record) != 17:
         return None
-    parent, needs, claimed, discovered, duplicate, superseded, title, labels, fields, priority, open_to_search = record[3:14]
+    parent, needs, claimed, discovered, duplicate, superseded, title, labels, fields, priority, open_to_search, kind, state, last_event = record[3:17]
     if (not isinstance(parent, str) or not isinstance(needs, list) or not all(isinstance(text, str) for text in (claimed, discovered, duplicate, superseded, title))
-            or not isinstance(labels, list) or not isinstance(fields, list) or not isinstance(priority, int) or not isinstance(open_to_search, bool)):
+            or not isinstance(labels, list) or not isinstance(fields, list) or not isinstance(priority, int) or not isinstance(open_to_search, bool)
+            or not all(isinstance(text, str) for text in (kind, state, last_event))):
         return None
     try:
         kept_fields = tuple((str(name), tuple(str(value) for value in values)) for name, values in fields)
     except (TypeError, ValueError):
         return None
     return Node(parent, tuple(str(need) for need in needs), str(claimed), str(discovered), str(duplicate), str(superseded), str(title),
-                tuple(str(label) for label in labels), kept_fields, priority, open_to_search)
+                tuple(str(label) for label in labels), kept_fields, priority, open_to_search, str(kind), str(state), str(last_event))
 
 
 @dataclass(frozen=True)
@@ -192,7 +196,7 @@ def _touched(paths: list[str], known: set[str], canonical: Callable[[str], str])
 
 
 def current(store: Path | None, ids: list[str], item_file: Callable[[str], Path], events_dirs: Callable[[str], list[Path]], read: Read,
-            full: Callable[[], tuple[Mapping[str, Item], Mapping[str, Folded]]], commits: Commits | None = None) -> LedgerIndex:
+            full: Callable[[], tuple[Mapping[str, Item], Mapping[str, Folded], Mapping[str, list[Event]]]], commits: Commits | None = None) -> LedgerIndex:
     """The index of these items as the files say now. `read` is the lazy reader of one item; `full` builds the whole snapshot and
     returns its (items, folds): used when there is nothing stored, too much changed, or an item cannot be read (it raises then).
 
@@ -234,19 +238,19 @@ def current(store: Path | None, ids: list[str], item_file: Callable[[str], Path]
                 nodes[item_id] = kept
     if stale:
         if len(stale) > REBUILD_FROM or not stored:
-            items, folds = full()
+            items, folds, logs = full()
             for item_id in stale:
-                nodes[item_id] = _node(items[item_id], folds[item_id])
+                nodes[item_id] = _node(items[item_id], folds[item_id], logs[item_id])
         else:
             for item_id in stale:
                 try:
-                    item, _, folded = read(item_id)
+                    item, events, folded = read(item_id)
                 except QewError:
-                    items, folds = full()  # raises the damage by name; if the damage was only a write in flight, this is a sound snapshot
+                    items, folds, logs = full()  # raises the damage by name; if the damage was only a write in flight, this is a sound snapshot
                     for again in stale:
-                        nodes[again] = _node(items[again], folds[again])
+                        nodes[again] = _node(items[again], folds[again], logs[again])
                     break
-                nodes[item_id] = _node(item, folded)
+                nodes[item_id] = _node(item, folded, events)
     if path is not None:
         quiet = commits is None or commits.quiet()
         if touched is not None:
