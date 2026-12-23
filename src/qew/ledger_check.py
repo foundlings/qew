@@ -7,7 +7,7 @@ import time
 import tomllib
 from pathlib import Path
 
-from qew import trace, pr_audit, pr_links, ledger_layout, attachments, comments, filelock, board_config, ledger_aliases, ledger_graph, ledger_labels, ledger_invariants, stale_claims, text_findings as text_findings_module
+from qew import ledger_head, trace, pr_audit, pr_links, ledger_layout, attachments, comments, filelock, board_config, ledger_aliases, ledger_graph, ledger_labels, ledger_invariants, stale_claims, text_findings as text_findings_module
 from qew.errors import QewError
 from qew.graph_rules import PARENT_KINDS
 from qew.jsontypes import JsonObject
@@ -149,14 +149,33 @@ def _only_in_flight(problems: list[str]) -> bool:
     return all(problem.endswith(ledger_invariants.ORPHAN) for problem in problems)
 
 
+LOOKS = 3  # passes over a ledger that changed under the check
+
+
 def analyse(ledger: Ledger, deep: bool = True, resolve: Resolver | None = None, audit: bool = True) -> Report:
     """The report. A check reads without the lock, so a write in flight can show as a problem (an event whose item is not
-    there yet): while another process holds the write lock, a report with problems is taken again, for at most SETTLE_S."""
+    there yet): while another process holds the write lock, a report with problems is taken again, for at most SETTLE_S.
+
+    A check of a big ledger takes minutes, and writers commit meanwhile. When the ledger's commit moved during a pass that found
+    problems, the pass is repeated (at most LOOKS) and only the problems found in every pass are reported: a race with a writer does
+    not recur, damage does."""
     deadline = time.monotonic() + SETTLE_S
+    previous: list[str] | None = None
+    looks = 0
     while True:
         busy = _foreign_writer(ledger)
+        before = ledger_head.tip(ledger.path)
         report = _analyse_once(ledger, deep, resolve, audit)
-        if not report.problems or time.monotonic() >= deadline:
+        looks += 1
+        moved = before != ledger_head.tip(ledger.path)
+        if previous is not None:
+            report = replace(report, problems=[problem for problem in report.problems if problem in previous])
+        if not report.problems:
+            return report
+        if moved and looks < LOOKS:
+            previous = report.problems
+            continue
+        if time.monotonic() >= deadline:
             return report
         if not (busy or _foreign_writer(ledger)) and not _only_in_flight(report.problems):
             return report
