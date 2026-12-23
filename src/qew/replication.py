@@ -66,6 +66,8 @@ def verb_for(arguments: argparse.Namespace) -> str | None:
 
         if cmd_sync.bare(arguments):
             return None  # refused by the command itself: no lock, no fetch, no push first
+    if command == "create" and getattr(arguments, "dry_run", False):
+        return None  # a plan check writes nothing: no write lock, no fetch, no push
     if command in ("create", "set", "start", "release", "evidence", "complete", "close", "reopen", "sync",
                    "import", "restore", "accept", "reject", "resolve", "comment", "block", "unblock"):
         return command

@@ -18,7 +18,7 @@ from types import ModuleType
 from typing import Any
 from collections.abc import Generator
 
-from qew import trace
+from qew import __version__, trace
 from qew.errors import QewError
 from qew.jsontypes import JsonObject
 
@@ -60,8 +60,9 @@ def _describe(holder: JsonObject | None) -> str:
     verb = f"`{holder['verb']}` " if holder.get("verb") else "process "
     age = f", {max(0, time.time() - float(holder['since'])):.0f}s" if isinstance(holder.get("since"), (int, float)) else ""
     what = HOLDER_HINTS.get(str(holder.get("verb", "")), "")
+    version = f", qew {holder['version']}" if isinstance(holder.get("version"), str) and holder["version"] else ""
     detail = f", {holder['detail']}" if isinstance(holder.get("detail"), str) and holder["detail"] else ""
-    return f"{who}{verb}(pid {holder.get('pid', '?')}{age}{what}{detail})"
+    return f"{who}{verb}(pid {holder.get('pid', '?')}{age}{version}{what}{detail})"
 
 
 def _try_lock(fd: int) -> bool:
@@ -276,7 +277,7 @@ def hold(path: Path, verb: str = "", who: str = "", wait_s: float = DEFAULT_WAIT
             behind = f"; deferred to earlier waiters {time.monotonic() - deferring:.1f}s" if deferring is not None else ""
             trace.note(f"lock {path.name} wait (previous holder: {_describe(read_holder(path))}{behind})", waited)
         try:
-            text = json.dumps({"pid": os.getpid(), "host": socket.gethostname(), "verb": verb, "who": who, "since": time.time()})
+            text = json.dumps({"pid": os.getpid(), "host": socket.gethostname(), "verb": verb, "who": who, "since": time.time(), "version": __version__})
             os.ftruncate(fd, 0)
             os.lseek(fd, 0, os.SEEK_SET)
             os.write(fd, (text + "\n").encode("utf-8"))
