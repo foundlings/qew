@@ -11,7 +11,7 @@ import re
 import subprocess
 
 from qew.errors import QewError
-from qew import remote_options
+from qew import remote_options, trace
 
 _GIT_ID = re.compile(r"[0-9a-fA-F]{7,64}")
 _JJ_ID = re.compile(r"[a-z0-9]{4,64}")
@@ -61,11 +61,13 @@ def remembering() -> Generator[None]:
 
 
 def _remembered[T](key: tuple[object, ...], compute: Callable[[], T]) -> T:
-    if _MEMO is None:
-        return compute()
-    if key not in _MEMO:
-        _MEMO[key] = compute()
-    return cast(T, _MEMO[key])  # the key names the computation that stored it
+    if _MEMO is not None and key in _MEMO:
+        return cast(T, _MEMO[key])  # the key names the computation that stored it
+    with trace.phase(f"code vcs {key[0]}"):  # the trace names the lookups of the code repository (the ledger's own calls are `run ...` lines)
+        answer = compute()
+    if _MEMO is not None:
+        _MEMO[key] = answer
+    return answer
 
 
 def _jj_target_uncached(root: Path, target: str) -> str:
@@ -132,6 +134,10 @@ def current_change(root: Path, vcs: str) -> str:
 
 
 def repository_url(root: Path) -> str:
+    return _remembered(("url", str(root), remote_options.selected()), lambda: _repository_url(root))
+
+
+def _repository_url(root: Path) -> str:
     result = _run(root, ["git", "config", "--get", f"remote.{remote_options.selected()}.url"])
     url = result.stdout.strip() if result.returncode == 0 else ""
     return url or f"local:{root.name}"

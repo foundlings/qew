@@ -17,7 +17,7 @@ import time
 from typing import Any
 from collections.abc import Callable, Generator, Iterable, Iterator
 
-from qew import claim_authority, filelock, ledger_config, ledger_layout, ledger_store, op_gc, trace, uploads
+from qew import claim_authority, code_vcs, filelock, ledger_config, ledger_layout, ledger_store, op_gc, trace, uploads
 from qew.errors import QewError
 from qew.ledger_config import Config
 from qew.ledger_repo import LedgerRepo, RepoLocked
@@ -188,8 +188,34 @@ _HOLDING = False  # this process runs inside a write session that holds the ledg
 @contextmanager
 def session(arguments: argparse.Namespace) -> Generator[None]:
     verb = verb_for(arguments)
-    with _session(arguments, verb, arm=True):
-        yield
+    with code_vcs.remembering() if verb in ("evidence", "complete") else contextlib.nullcontext():
+        if verb in ("evidence", "complete"):
+            _resolve_before_the_lock(arguments, verb)
+        with _session(arguments, verb, arm=True):
+            yield
+
+
+def _resolve_before_the_lock(arguments: argparse.Namespace, verb: str) -> None:
+    """Ask the code repository about the changes the command will check, in one batch before the write lock; the checks inside the lock
+    then answer from `code_vcs.remembering`. Best effort: whatever this cannot name or resolve is looked up inside, as before."""
+    try:
+        config = ledger_config.load()
+        vcs = getattr(arguments, "vcs", None) or code_vcs.detect(config.root)
+        target = getattr(arguments, "landed_on", None) or config.target
+        changes: list[str] = list(getattr(arguments, "change", None) or [])
+        reference = getattr(arguments, "item", None)
+        if verb == "complete" and reference and not getattr(arguments, "manifest", None):
+            from qew.cmd_items import ledger_for
+
+            snapshot = ledger_for(config).snapshot()
+            item_id = snapshot.ledger.resolve(reference, list(snapshot.items))
+            changes = [change for event in snapshot.folds[item_id].evidence for change in event.get("change_ids")]
+        code_vcs.repository_url(config.root)  # recorded on every evidence event
+        usable = sorted({change for change in changes if code_vcs.valid_change(vcs, change)})
+        if usable and code_vcs.valid_branch(target):
+            code_vcs.landing_many(config.root, vcs, usable, target)
+    except QewError:
+        return
 
 
 @contextmanager
