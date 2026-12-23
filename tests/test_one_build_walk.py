@@ -46,6 +46,21 @@ class OneBuildWalk(unittest.TestCase):
             ledger_store.discard(ledger.item_path(self.ids[0]))
             self.assertEqual(len(list(ledger.snapshot(lazy=True).items.values())), ITEMS - 1)
 
+    def test_an_item_another_process_created_since_the_shared_build_is_in_the_next_snapshot(self) -> None:
+        """Prevents `KeyError: <item id>` in a long command (push): the second snapshot lists an item another agent created after the
+        shared build was made, and must not read it from that older build."""
+        ledger = open_ledger(self.world.ledger, "TST")
+        with ledger_store.sharing(), mock.patch.object(ledger_store, "ADAPT_AFTER", AFTER, create=True):
+            first = ledger.snapshot(lazy=True)
+            self.assertEqual(len(list(first.items.values())), ITEMS)  # the build is shared from here on
+            created = self.world.create("--title", "Late", "--quote", QUOTE)
+            second = ledger.snapshot(lazy=True)
+            self.assertIn(created, second.items)
+            self.assertEqual(len(list(second.items.values())), ITEMS + 1)
+            self.assertEqual(second.items[created].title, "Late")
+            self.assertIsNotNone(second.folds[created].state)
+            self.assertEqual(len(second.events[created]), 1)
+
     def test_listing_the_item_ids_does_not_stat_every_item_file(self) -> None:
         """Prevents one stat per item (29,000 on foundlings) for a list the alias index already holds."""
         ledger = open_ledger(self.world.ledger, "TST")
