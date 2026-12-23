@@ -160,6 +160,7 @@ def refusal(problems: list[str]) -> QewError:
 
 
 LOOKS = 3  # passes over a ledger that changed under the check
+REPEAT_UNDER_S = 60.0  # a pass that took longer is not repeated: a long check is reported as it found things
 
 
 def analyse(ledger: Ledger, deep: bool = True, resolve: Resolver | None = None, audit: bool = True) -> Report:

@@ -50,6 +50,12 @@ class CheckRacesWalk(unittest.TestCase):
         problems, passes = self.run_analysis([["items/Y/item.md: bad"]], ["aaa", "aaa"])
         self.assertEqual((problems, passes), (["items/Y/item.md: bad"], 1))
 
+    def test_a_long_pass_is_not_repeated(self) -> None:
+        """Prevents tripling a 25-minute check: a pass that took longer than the repeat limit is reported as it found things."""
+        with mock.patch.object(ledger_check, "REPEAT_UNDER_S", 0.0):
+            problems, passes = self.run_analysis([["events/X: belongs to no item"], []], ["aaa", "bbb", "bbb", "bbb"])
+        self.assertEqual((problems, passes), (["events/X: belongs to no item"], 1))
+
 
 if __name__ == "__main__":
     unittest.main()
