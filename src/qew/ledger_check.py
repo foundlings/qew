@@ -321,7 +321,7 @@ def _strays(ledger: Ledger, directory: Path, items: dict[str, Item], aliases: le
     if not directory.is_dir():
         return []
     return [child.name for child in ledger.homes_in(directory)
-            if child.is_dir() and child.name not in items and aliases.canonical(child.name) not in items and any(child.iterdir())]  # an empty directory is a harmless leftover (git cannot carry it)
+            if child.name not in items and aliases.canonical(child.name) not in items and child.is_dir() and any(child.iterdir())]  # the name is looked up before the disk is  # an empty directory is a harmless leftover (git cannot carry it)
 
 
 def _stray_mirror_notes(ledger: Ledger, items: dict[str, Item]) -> list[str]:

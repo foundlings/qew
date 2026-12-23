@@ -9,6 +9,7 @@ case-insensitive disk, and a directory directly under `items` that does not star
 The shard is not stored anywhere: it is computed from the id, so a rename moves the directory and nothing else records it.
 """
 
+import os
 from pathlib import Path
 
 SHARDED_SCHEMA = 8
@@ -31,13 +32,19 @@ def home(root: Path, name: str, sharded: bool) -> Path:
     return root / shard(name) / name if sharded else root / name
 
 
+def _directories(root: Path) -> list[os.DirEntry[str]]:
+    """The subdirectories of `root`: the entry type comes with the listing, so no stat is made per entry."""
+    with os.scandir(root) as listing:
+        return [entry for entry in listing if entry.is_dir()]
+
+
 def homes(root: Path, sharded: bool) -> list[Path]:
     """Every item directory under `root`, sorted by name."""
     if not root.is_dir():
         return []
     if not sharded:
-        return sorted(path for path in root.iterdir() if path.is_dir())
-    found = [item for group in root.iterdir() if group.is_dir() and group.name.startswith(PREFIX) for item in group.iterdir() if item.is_dir()]
+        return sorted(Path(entry.path) for entry in _directories(root))
+    found = [Path(item.path) for group in _directories(root) if group.name.startswith(PREFIX) for item in _directories(Path(group.path))]
     return sorted(found, key=lambda path: path.name)
 
 

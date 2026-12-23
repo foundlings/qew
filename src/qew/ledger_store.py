@@ -456,7 +456,9 @@ class Ledger:
             def everything() -> Snapshot:
                 if not built:
                     kept = _FULL.get(str(self.path))
-                    if kept is None or kept[0] != ledger_aliases.writes():  # a second snapshot of an unchanged ledger reuses the first build
+                    # a second snapshot of an unchanged ledger reuses the first build; one that lists an item another process created since
+                    # (a push runs for minutes) needs a build that holds it, or it would name a key its own items do not have
+                    if kept is None or kept[0] != ledger_aliases.writes() or not all(item_id in kept[1].items for item_id in ids):
                         kept = (ledger_aliases.writes(), self._build(False))
                         if _SHARING:
                             _FULL[str(self.path)] = kept
