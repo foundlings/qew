@@ -52,6 +52,10 @@ class CheckSettleWalk(unittest.TestCase):
 
     def test_an_orphan_event_that_stays_is_reported_after_the_bound(self) -> None:
         """Prevents hiding a real orphan behind a long writer: the bound ends the wait and the problem is reported."""
+        past = time.time() - 3600  # old files: not a write in flight (see test_orphan_in_flight_walk)
+        for path in (self.world.home("events", self.item), self.world.home("items", self.item)):
+            for each in (*path.rglob("*"), path):
+                os.utime(each, (past, past))
         holder = start_holder(self.lock)
         self.addCleanup(holder.kill)
         for name in ("SETTLE_S", "WRITER_SETTLE_S"):  # a live writer is waited for up to the second bound

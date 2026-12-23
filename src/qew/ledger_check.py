@@ -318,11 +318,35 @@ def _check_orphans(ledger: Ledger, items: dict[str, Item], aliases: ledger_alias
         problems.extend(f"{directory.name}/{name}: {ledger_invariants.ORPHAN}" for name in _strays(ledger, directory, items, aliases))
 
 
+IN_FLIGHT_S = 120.0  # a directory touched this recently, while another process holds the write lock, is a write in flight
+
+
+def _newest_ns(home: Path) -> int:
+    newest = 0
+    for path in (home, *home.glob("*")):
+        try:
+            newest = max(newest, path.stat().st_mtime_ns)
+        except OSError:
+            continue  # gone between the listing and the stat: the writer is still at work
+    return newest
+
+
+def _being_written(ledger: Ledger, home: Path) -> bool:
+    """The verdict on one directory, taken when the pass ends: its item file is there now (an item made after the pass listed
+    them), or it was written seconds ago while another process holds the write lock (a create between its events and its item
+    file). A check that took longer than the time it waits for a writer cannot tell these from damage by the clock; an old directory,
+    or one with no writer left (a killed create), is still damage."""
+    if (ledger.home(ledger.items_dir, home.name) / ITEM_FILE).is_file():
+        return True
+    return time.time_ns() - _newest_ns(home) < IN_FLIGHT_S * 1e9 and _foreign_writer(ledger)
+
+
 def _strays(ledger: Ledger, directory: Path, items: dict[str, Item], aliases: ledger_aliases.Aliases) -> list[str]:
     if not directory.is_dir():
         return []
     return [child.name for child in ledger.homes_in(directory)
-            if child.name not in items and aliases.canonical(child.name) not in items and child.is_dir() and any(child.iterdir())]  # the name is looked up before the disk is  # an empty directory is a harmless leftover (git cannot carry it)
+            if child.name not in items and aliases.canonical(child.name) not in items and child.is_dir() and any(child.iterdir())  # the name is looked up before the disk is  # an empty directory is a harmless leftover (git cannot carry it)
+            and not _being_written(ledger, child)]
 
 
 def _stray_mirror_notes(ledger: Ledger, items: dict[str, Item]) -> list[str]:
