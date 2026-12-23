@@ -14,7 +14,7 @@ from pathlib import Path
 from unittest import mock
 
 from tests.ledger_harness import QUOTE, World  # first: it puts src/ on the path
-from qew import cli, ledger_index, snapshot_cache
+from qew import cli, filelock, ledger_index, snapshot_cache
 
 
 class IndexByHeadWalk(unittest.TestCase):
@@ -66,6 +66,21 @@ class IndexByHeadWalk(unittest.TestCase):
         self.assertIn(child, [row["id"] for row in shown["children"]])
         _, top = self.stats_during(self.top)
         self.assertEqual([row["id"] for row in top["blocking"]], [child])
+
+    def test_a_write_lock_held_all_the_time_does_not_keep_the_index_from_the_commit(self) -> None:
+        """Prevents reads under a held write lock (ten agents writing in turn) never trusting the commit: the stored commit stays, reads stay stat-free."""
+        self.show(self.epic)
+        self.show(self.epic)
+        child = self.world.create("--title", "Late", "--parent", self.epic, "--quote", QUOTE)
+        with filelock.hold(self.world.ledger / ".qew" / "lock", "test"):
+            stats, shown = self.stats_during(self.epic)
+            self.assertEqual(stats, 0)
+            self.assertIn(child, [row["id"] for row in shown["children"]])
+            stored = json.loads((self.world.ledger / ".qew" / "index.json").read_text())["head"]
+            self.assertTrue(stored)
+            stats, _ = self.stats_during(self.epic)
+            self.assertEqual(stats, 0)
+        self.assertEqual(json.loads((self.world.ledger / ".qew" / "index.json").read_text())["head"], stored)
 
     def test_the_stat_scheme_is_still_there_when_asked_for(self) -> None:
         """Prevents the commit key being the only way to see a hand edit: QEW_INDEX_STATS=1 stats every item as before."""
