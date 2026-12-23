@@ -110,6 +110,30 @@ class IndexByHeadJujutsuWalk(IndexByHeadWalk):
     vcs = "jj"
 
 
+class UncommittedIndexWalk(unittest.TestCase):
+    def test_a_ledger_that_never_commits_is_not_read_through_its_commit(self) -> None:
+        """Prevents a stale index when `auto_commit = false`: a claim made since the commit must show as the epic's holder."""
+        world = World(schema="9", ledger_vcs="git", replication="\n[replication]\nauto_commit = false\nauto_push = false\n")
+        self.addCleanup(world.close)
+        epic = world.create("--kind", "epic", "--title", "Epic", "--quote", QUOTE)
+        child = world.create("--title", "Child", "--parent", epic, "--quote", QUOTE)
+        previous = os.getcwd()
+        os.chdir(world.code)
+        self.addCleanup(os.chdir, previous)
+
+        def show(item: str) -> dict:
+            out = io.StringIO()
+            with mock.patch.dict(os.environ, {"QEW_ACTOR": "tester", "QEW_NO_FETCH": "1"}), contextlib.redirect_stdout(out):
+                self.assertEqual(cli.main(["show", item, "--json"]), 0)
+            return json.loads(out.getvalue().splitlines()[0])
+
+        show(epic)
+        show(epic)
+        started = world.run("start", child)
+        self.assertEqual(started.returncode, 0, started.stderr)
+        self.assertEqual(show(epic)["holders"], ["tester"])
+
+
 class BaselineLookupWalk(unittest.TestCase):
     def test_reading_one_baseline_does_not_load_the_whole_database(self) -> None:
         """Prevents a mirror's baseline lookup reading every cached item, event and baseline (6 s on 29,000 items)."""
