@@ -18,7 +18,7 @@ from qew.ledger_store import Ledger, actor, open_ledger
 
 
 def ledger_for(config: Config) -> Ledger:
-    return open_ledger(config.ledger_path, config.prefix)
+    return replace(open_ledger(config.ledger_path, config.prefix), commits=config.replication.auto_commit)
 
 
 TRUST_GUIDANCE = (

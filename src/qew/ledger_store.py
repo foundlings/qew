@@ -115,6 +115,7 @@ class Ledger:
     id_modes: dict[str, str] = field(default_factory=lambda: dict(DEFAULT_MODES))
     schema: int = 5  # the declared schema_version; `fields` need 5 (see ledger_config.WORKABLE_SCHEMA)
     evidence_strict: bool = True  # qew-ledger.toml `evidence = "lenient"` opts out of the proof-or-typed-absence rule
+    commits: bool = True  # the ledger's writes are committed ([replication] auto_commit): only then does its commit say what changed
 
     @property
     def items_dir(self) -> Path:
@@ -455,7 +456,7 @@ class Ledger:
             return Snapshot(self, cast(dict[str, Item], items), folds, events, index)
 
     def _commits(self, aliases: ledger_aliases.Aliases) -> ledger_index.Commits:
-        return ledger_index.Commits(lambda: ledger_head.tip(self.path), lambda old, new: ledger_head.changed(self.path, old, new), aliases.canonical,
+        return ledger_index.Commits(lambda: ledger_head.tip(self.path) if self.commits else "", lambda old, new: ledger_head.changed(self.path, old, new), aliases.canonical,
                                     lambda: not filelock.is_held(self.path / ".qew" / "lock"), lambda commit: ledger_head.tip_time_ns(self.path, commit))
 
     def _read_item(self, item_id: str, aliases: ledger_aliases.Aliases) -> tuple[Item, list[Event], Folded]:
