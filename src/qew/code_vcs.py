@@ -1,5 +1,6 @@
 """Ask the code repo's VCS (jj or git) whether a change is an ancestor of the target branch."""
 
+import bisect
 from enum import Enum
 import os
 from pathlib import Path
@@ -193,13 +194,33 @@ def _landing_many_git(root: Path, wanted: list[str], target: str) -> dict[str, t
     return {change: found.get(change, (Landing.UNKNOWN, "")) for change in wanted}
 
 
+class _Prefixes:
+    """The first of (change id, commit id) pairs, in the order given, whose change id or commit id starts with a prefix: a sorted lookup
+    for each, not a scan of every pair per prefix."""
+
+    def __init__(self, pairs: list[tuple[str, ...]]) -> None:
+        self._tables = (sorted((change_id, order, commit) for order, (change_id, commit) in enumerate(pairs)),
+                        sorted((commit, order, commit) for order, (_, commit) in enumerate(pairs)))
+
+    def first(self, prefix: str) -> str | None:
+        best: tuple[str, int, str] | None = None
+        for table in self._tables:
+            at = bisect.bisect_left(table, (prefix,))
+            while at < len(table) and table[at][0].startswith(prefix):
+                if best is None or table[at][1] < best[1]:
+                    best = table[at]
+                at += 1
+        return None if best is None else best[2]
+
+
 def _landing_many_jj(root: Path, wanted: list[str], target: str) -> dict[str, tuple[Landing, str]]:
     revset = _jj_target(root, target)
     history = _run(root, _JJ_READ + ["log", "--no-graph", "-r", f"::({revset})", "-T", 'change_id ++ " " ++ commit_id ++ "\\n"'])
     on_target = [tuple(line.split()) for line in history.stdout.splitlines() if len(line.split()) == 2] if history.returncode == 0 else []
     found: dict[str, tuple[Landing, str]] = {}
+    landed = _Prefixes(on_target)
     for change in wanted:
-        hit = next((commit for change_id, commit in on_target if change_id.startswith(change) or commit.startswith(change)), None)
+        hit = landed.first(change)
         if hit is not None:
             found[change] = (Landing.LANDED, hit)
     rest = [c for c in wanted if c not in found]
@@ -207,8 +228,9 @@ def _landing_many_jj(root: Path, wanted: list[str], target: str) -> dict[str, tu
         chunk = rest[start:start + _CHUNK]
         seen = _jj_log(root, " | ".join(_jj_change(c) for c in chunk), 'change_id ++ " " ++ commit_id ++ "\\n"')
         known = [tuple(line.split()) for line in seen.splitlines() if len(line.split()) == 2]
+        seen_by_prefix = _Prefixes(known)
         for change in chunk:
-            hit = next((commit for change_id, commit in known if change_id.startswith(change) or commit.startswith(change)), None)
+            hit = seen_by_prefix.first(change)
             found[change] = (Landing.NOT_ANCESTOR, hit) if hit is not None else (Landing.UNKNOWN, "")
     return found
 

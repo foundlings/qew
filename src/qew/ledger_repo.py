@@ -349,7 +349,8 @@ class LedgerRepo:
             listed = self.run(["git", "ls-tree", "-r", "--name-only", "HEAD", "--", *paths], check=False).stdout.splitlines()
         else:
             listed = self.run([*JJ_READ, "file", "list", "-r", "@-", *_jj_filesets(paths)], check=False).stdout.splitlines()
-        return [path for path in paths if path not in set(listed)]
+        committed = set(listed)
+        return [path for path in paths if path not in committed]
 
     def dirty_owned(self) -> list[str]:
         """Changed or untracked paths inside qew's own directories."""
