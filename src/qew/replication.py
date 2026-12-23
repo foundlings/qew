@@ -166,6 +166,14 @@ def _lock(config: Config, name: str = "lock", verb: str = "", wait_s: float | No
                 marker.unlink(missing_ok=True)
 
 
+def progress(config: Config, detail: str, say: bool = True) -> None:
+    """A command holding the write lock says how far it is: in the lock's holder record for the waiters, and (`say`) on stderr."""
+    if _HOLDING:
+        filelock.annotate(config.ledger_path / ".qew" / "lock", detail)
+    if say:
+        print(f"qew: {detail}", file=sys.stderr)
+
+
 def exclusive(config: Config, verb: str, wait_s: float, urgent: bool = False) -> AbstractContextManager[None]:
     """The ledger write lock for the op-log collector: it yields to writers already waiting, unless a person asked for it now (`urgent`)."""
     return _lock(config, "lock", verb, wait_s=wait_s, urgent=urgent)

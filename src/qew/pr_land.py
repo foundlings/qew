@@ -9,7 +9,7 @@ ancestors of the target branch, never for a union's whole range.
 from dataclasses import dataclass, field
 from typing import Literal
 
-from qew import cmd_claim, cmd_finish, code_vcs, pr_links
+from qew import cmd_claim, cmd_finish, code_vcs, pr_links, replication
 from qew.cmd_items import ledger_for
 from qew.errors import QewError
 from qew.ledger_config import Config
@@ -108,7 +108,8 @@ def land(config: Config, members: list[Member], merge_sha: str, evidence_by_pr: 
     first = ledger.snapshot()
     work = [(m, item_id) for m in members for item_id in m.declaration.items("closes") if item_id in first.items]
     work.sort(key=lambda pair: -_depth(first, pair[1]))  # children before the epics they finish
-    for member, item_id in work:
+    for done, (member, item_id) in enumerate(work, 1):
+        replication.progress(config, f"landing {done} of {len(work)}", say=len(work) > 1)  # the waiters for the write lock read this
         _land_one(config, member, item_id, own[member.record.number], integrator, report)
     snapshot = ledger.snapshot()
     for member in members:

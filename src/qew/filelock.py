@@ -60,7 +60,8 @@ def _describe(holder: JsonObject | None) -> str:
     verb = f"`{holder['verb']}` " if holder.get("verb") else "process "
     age = f", {max(0, time.time() - float(holder['since'])):.0f}s" if isinstance(holder.get("since"), (int, float)) else ""
     what = HOLDER_HINTS.get(str(holder.get("verb", "")), "")
-    return f"{who}{verb}(pid {holder.get('pid', '?')}{age}{what})"
+    detail = f", {holder['detail']}" if isinstance(holder.get("detail"), str) and holder["detail"] else ""
+    return f"{who}{verb}(pid {holder.get('pid', '?')}{age}{what}{detail})"
 
 
 def _try_lock(fd: int) -> bool:
@@ -98,6 +99,26 @@ def read_holder(path: Path) -> JsonObject | None:
     except (OSError, UnicodeError, ValueError, IndexError):
         return None
     return value if isinstance(value, dict) else None
+
+
+def annotate(path: Path, detail: str) -> None:
+    """Add what the holder is doing to its own record (`landing 26 of 58`), for the waiters' message. Only the process that wrote the
+    record may change it; a courtesy, so a failure is ignored."""
+    holder = read_holder(path)
+    if holder is None or holder.get("pid") != os.getpid():
+        return
+    try:
+        fd = os.open(path, os.O_RDWR | _BINARY)
+    except OSError:
+        return
+    try:
+        os.ftruncate(fd, 0)
+        os.lseek(fd, 0, os.SEEK_SET)
+        os.write(fd, (json.dumps({**holder, "detail": detail}) + "\n").encode("utf-8"))
+    except OSError:
+        pass
+    finally:
+        os.close(fd)
 
 
 def is_held(path: Path) -> bool:
