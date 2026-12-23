@@ -54,9 +54,9 @@ class CheckSettleWalk(unittest.TestCase):
         """Prevents hiding a real orphan behind a long writer: the bound ends the wait and the problem is reported."""
         holder = start_holder(self.lock)
         self.addCleanup(holder.kill)
-        original = ledger_check.SETTLE_S
-        ledger_check.SETTLE_S = 1.0
-        self.addCleanup(setattr, ledger_check, "SETTLE_S", original)
+        for name in ("SETTLE_S", "WRITER_SETTLE_S"):  # a live writer is waited for up to the second bound
+            self.addCleanup(setattr, ledger_check, name, getattr(ledger_check, name))
+            setattr(ledger_check, name, 1.0)
         started = time.monotonic()
         self.assertEqual(len(self.orphans()), 1)
         self.assertLess(time.monotonic() - started, 8.0)

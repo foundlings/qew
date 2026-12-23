@@ -171,16 +171,16 @@ def analyse(ledger: Ledger, deep: bool = True, resolve: Resolver | None = None, 
     A check of a big ledger takes minutes, and writers commit meanwhile. When the ledger's commit moved during a pass that found
     problems, the pass is repeated (at most LOOKS, and only a pass shorter than REPEAT_UNDER_S) and only the problems found in every pass are reported: a race with a writer does
     not recur, damage does."""
-    deadline = time.monotonic() + SETTLE_S
+    settling_since = time.monotonic()
     previous: list[str] | None = None
     looks = 0
     while True:
         busy = _foreign_writer(ledger)
         before = ledger_head.tip(ledger.path)
-        began = time.monotonic()
+        pass_began = time.monotonic()
         report = _analyse_once(ledger, deep, resolve, audit)
         looks += 1
-        took = time.monotonic() - began
+        took = time.monotonic() - pass_began
         moved = before != ledger_head.tip(ledger.path)
         if previous is not None:
             report = replace(report, problems=[problem for problem in report.problems if problem in previous])
@@ -189,7 +189,7 @@ def analyse(ledger: Ledger, deep: bool = True, resolve: Resolver | None = None, 
         if moved and looks < LOOKS and took < REPEAT_UNDER_S:
             previous = report.problems
             continue
-        if time.monotonic() >= deadline:
+        if time.monotonic() - settling_since >= (WRITER_SETTLE_S if busy else SETTLE_S):  # a write still going on is waited for, up to the cap
             return report
         if not (busy or _foreign_writer(ledger)) and not _only_in_flight(report.problems):
             return report
