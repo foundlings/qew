@@ -40,6 +40,23 @@ class SettleWalk(unittest.TestCase):
             report = ledger_check.analyse(self.ledger)
         self.assertEqual(report.problems, ["events/044aaaaaa: belongs to no item"])
 
+    def test_an_item_whose_events_are_not_written_yet_is_looked_at_again(self) -> None:
+        """Prevents a create seen between its item file and its first event (22 s under load) being refused as a broken ledger."""
+        halfway = ["items/046q8xogd/item.md: no events (an item starts with `drafted` or `approved`)"]
+        with mock.patch.object(ledger_check, "_analyse_once", side_effect=[self.report(halfway), self.report([])]) as once, \
+                mock.patch.object(ledger_check, "_foreign_writer", side_effect=[True, True, False, False]), mock.patch.object(ledger_check, "SETTLE_S", 5.0):
+            report = ledger_check.analyse(self.ledger)
+        self.assertEqual((report.problems, once.call_count), ([], 2))
+
+    def test_a_writer_that_is_still_alive_is_waited_for_past_the_settle_time(self) -> None:
+        """Prevents refusing at 10 s a write that takes 30: while another process holds the write lock the look repeats, up to the cap."""
+        halfway = self.report(["items/046q8xogd/item.md: no events (an item starts with `drafted` or `approved`)"])
+        answers = [halfway, halfway, halfway, self.report([])]
+        with mock.patch.object(ledger_check, "_analyse_once", side_effect=answers) as once, mock.patch.object(ledger_check, "_foreign_writer", return_value=True), \
+                mock.patch.object(ledger_check, "SETTLE_S", 0.2), mock.patch.object(ledger_check, "WRITER_SETTLE_S", 5.0):
+            report = ledger_check.analyse(self.ledger)
+        self.assertEqual((report.problems, once.call_count), ([], 4))
+
     def test_other_problems_are_reported_at_once(self) -> None:
         """Prevents a genuine problem waiting out the settle time."""
         bad = self.report(["items/044aaaaaa/item.md: dangling need X"])

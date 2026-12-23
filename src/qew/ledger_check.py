@@ -24,6 +24,7 @@ from qew.snapshot_cache import Unreadable
 SCHEMA_VERSION = 1
 _MIRROR_KEYS = ("forge", "url", "kind")
 MAX_PRIORITY = 9
+WRITER_SETTLE_S = 120.0  # the longest a check keeps looking while another process still holds the write lock and the problems are only a write halfway
 SETTLE_S = 10.0  # the longest a check waits for another process's write to finish before it reports what it sees
 DRAFT_MARKERS = ("draft", "qew:draft")
 
