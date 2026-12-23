@@ -4,12 +4,11 @@ The forge's text is never the source of either fact; both come from the `pr` mir
 wrote after the forge accepted the open.
 """
 
-import os
 from collections import deque
 from dataclasses import dataclass
 from typing import cast
 
-from qew import ledger_layout, ledger_store, pr_links
+from qew import ledger_layout, ledger_store, pr_hosts, pr_links
 from qew.mirror_types import MirrorRecord
 from qew.errors import NotFound, QewError
 from qew.ledger_event import State
@@ -54,12 +53,7 @@ def entries(ledger: Ledger) -> list[tuple[str, MirrorRecord]]:
     if _INDEX is not None and _INDEX[0] == key:
         return _INDEX[1]
     found: list[tuple[str, MirrorRecord]] = []
-    hosts: set[str] = set()
-    for directory in ledger.homes_in(ledger.mirrors_dir):
-        with os.scandir(directory) as listing:
-            if any("-pr-" in entry.name and entry.name.endswith(".json") for entry in listing):
-                hosts.add(ledger.aliases().canonical(directory.name))
-    for host in sorted(hosts):
+    for host in sorted(pr_hosts.hosts(ledger)):
         found.extend((host, record) for record in ledger.load_mirrors(host) if record.get("kind") == "pr")
     if ledger.schema >= pr_links.LINKS_SCHEMA:
         found.extend(("", cast(MirrorRecord, record)) for _, record in pr_links.hostless(ledger))  # pull requests opened with no item
