@@ -9,8 +9,8 @@ import unittest
 from unittest import mock
 
 from tests.ledger_harness import QUOTE, World  # first: it puts src/ on the path
-from qew import pr_hosts
-from qew.ledger_store import open_ledger
+from qew import pr_hosts, pr_record
+from qew.ledger_store import Ledger, open_ledger
 
 
 class PrHostsWalk(unittest.TestCase):
@@ -20,10 +20,10 @@ class PrHostsWalk(unittest.TestCase):
         self.ids = [self.world.create("--title", f"Item {n}", "--quote", QUOTE) for n in range(4)]
         self.ledger = open_ledger(self.world.ledger, "TST")
 
-    def commit_pr_file(self, item_id: str, number: int) -> None:
+    def commit_pr_file(self, item_id: str, number: int, text: str = "{}") -> None:
         directory = self.ledger.home(self.ledger.mirrors_dir, item_id)
         directory.mkdir(parents=True, exist_ok=True)
-        (directory / f"gh-pr-{number}.json").write_text("{}")
+        (directory / f"gh-pr-{number}.json").write_text(text)
         for command in (["add", "-A"], ["commit", "-q", "-m", f"pr {number}"]):
             subprocess.run(["git", "-C", str(self.world.ledger), *command], check=True, capture_output=True,
                            env={**os.environ, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@t"})
@@ -57,6 +57,23 @@ class PrHostsWalk(unittest.TestCase):
         listed, found = self.listings_during()
         self.assertEqual(listed, 0)
         self.assertEqual(found, {self.ids[0], self.ids[1]})
+
+    def test_one_pull_request_is_found_without_loading_the_others(self) -> None:
+        """Prevents `pr links N` loading the mirrors of every pull request's item (11,000 on foundlings) to find one number."""
+        for number, item in enumerate(self.ids[:3], 1):
+            self.commit_pr_file(item, number, f'{{"kind": "pr", "number": {number}, "items": ["{item}"]}}')
+        pr_hosts.hosts(self.ledger)  # the index is stored
+        loaded: list[str] = []
+        original = Ledger.load_mirrors
+
+        def counting(ledger, item_id):  # noqa: ANN001, ANN202
+            loaded.append(item_id)
+            return original(ledger, item_id)
+
+        with mock.patch.object(Ledger, "load_mirrors", counting):
+            found = pr_record.find(self.ledger, 2, None)
+        self.assertEqual((found.number, found.host), (2, self.ids[1]))
+        self.assertEqual(loaded, [self.ids[1]])
 
 
 if __name__ == "__main__":
