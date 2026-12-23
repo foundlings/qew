@@ -151,6 +151,7 @@ def merge_batch(config: Config, numbers: list[int], target: str | None, options:
     merged = merge_pull_request(config, lead, target, options, build, sleep, land=False)
     result = BatchMerged(lead, numbers, [*merged.lines])
     landed: list[tuple[Loaded, str]] = [(load(config, lead, target, build, reason, merging=True), pulls[lead].head_sha)]
+    followers: list[tuple[int, Loaded, RemotePullRequest, list[str]]] = []  # (number, loaded, pull, branch lines): the forge work, before any ledger write
     for number in numbers:
         if number == lead:
             continue
@@ -165,15 +166,19 @@ def merge_batch(config: Config, numbers: list[int], target: str | None, options:
             result.unmerged.append(number)
             result.lines.append(f"pr #{number}: still {pull.state} on the forge although #{lead} contains its head")
             continue
-        with replication.section("pr-merge"):
-            pr_record.update_mirror(loaded.snapshot.ledger, loaded.record, draft=False, state="merged")
         cleanup = branch_cleanup.delete_merged_head(forge, pull.head_branch, {pull.base_branch, config.target})
-        branch = untrusted_text.show(cleanup.name).text
-        with replication.section("pr-merge"):
-            released = pr_block.release_dependents(config, number, build)
-        landed.append((loaded, pull.head_sha))
-        result.lines += [f"pr #{number} merged with #{lead} at {pull.head_sha[:12]}", *branch_line(cleanup, branch),
-                         *([] if loaded.snapshot.ledger.schema >= pr_links.LINKS_SCHEMA else hand_off(loaded, number)), *released]
+        followers.append((number, loaded, pull, branch_line(cleanup, untrusted_text.show(cleanup.name).text)))
+    if followers:
+        with replication.section("pr-merge"):  # one write session for every follower's record and released dependents, not two each
+            released: dict[int, list[str]] = {}
+            for number, loaded, _pull, _branch in followers:
+                pr_record.update_mirror(loaded.snapshot.ledger, loaded.record, draft=False, state="merged")
+            for number, _loaded, _pull, _branch in followers:
+                released[number] = pr_block.release_dependents(config, number, build)
+        for number, loaded, pull, branch in followers:
+            landed.append((loaded, pull.head_sha))
+            result.lines += [f"pr #{number} merged with #{lead} at {pull.head_sha[:12]}", *branch,
+                             *([] if loaded.snapshot.ledger.schema >= pr_links.LINKS_SCHEMA else hand_off(loaded, number)), *released[number]]
     if landed[0][0].snapshot.ledger.schema >= pr_links.LINKS_SCHEMA:
         result.lines += land_declared(config, landed, merged.merge_sha, reason or None)
     return result
