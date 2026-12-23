@@ -28,8 +28,9 @@ PUSH_TIMEOUT_S = 120
 
 
 def register(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
-    ledger = commands.add_parser("ledger", help="ledger identity: fork")
+    ledger = commands.add_parser("ledger", help="ledger identity and upload: fork | push")
     sub = ledger.add_subparsers(dest="ledger_command", required=True)
+    sub.add_parser("push", help="upload the ledger commits a deferred write left (`[replication] deferred_push`); a write starts it detached")
     fork = sub.add_parser("fork", help="push a copy with a new identity: same items, no mirrors, claims or divergences")
     fork.add_argument("--to", required=True, help="git remote (URL or path) of the new, empty ledger repository")
     fork.add_argument("--primary", help="the fresh forge target the fork will use as primary (printed as config)")
@@ -38,6 +39,16 @@ def register(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> N
 def run(arguments: argparse.Namespace) -> bool:
     if arguments.command != "ledger":
         return False
+    if arguments.ledger_command == "push":
+        from qew import uploads
+
+        config = ledger_config.load()
+        try:
+            wait = float(os.environ.get(uploads.AFTER_ENV, "0")) > 0
+        except ValueError:
+            wait = False
+        print(uploads.upload(config, wait))
+        return True
     print(fork(ledger_config.load(), arguments.to, arguments.primary))
     return True
 

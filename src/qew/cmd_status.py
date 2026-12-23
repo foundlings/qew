@@ -4,8 +4,9 @@ import argparse
 import json
 import time
 from collections.abc import Sequence
+from datetime import UTC, datetime
 
-from qew import claim_reconcile, instants, ledger_config, ledger_conflicts, ledger_layout, pull_cursor, syncworker
+from qew import claim_reconcile, instants, uploads, ledger_config, ledger_conflicts, ledger_layout, pull_cursor, syncworker
 from qew.pacing import PaceState
 from qew.cmd_items import ledger_for
 from qew.cmd_sync import mirrors_with_boards, pending_by_target
@@ -95,6 +96,7 @@ def collect(config: Config) -> JsonObject:
             "mode": "offline" if config.replication.offline else "online",
             "remote": remote_state(config),
             "remote_error": remote_error(config),
+            "upload": upload_state(config, repo),
         },
         "targets": [
             {"target": slug, "pending": sum(1 for action, _id in rows if action != "baseline"),
@@ -111,6 +113,14 @@ def collect(config: Config) -> JsonObject:
         "sync": {"retry_after": max(0, int(syncworker.retry_at(config) - time.time()))},
         "layout": {"schema": ledger.schema, "current": ledger_config.CURRENT_SCHEMA, "notice": ledger_layout.notice(ledger.schema) or None},
     }
+
+
+def upload_state(config: Config, repo: LedgerRepo) -> JsonObject:
+    """Deferred writes still to upload: since when, and the commits the remote does not have yet (newest first)."""
+    held = uploads.pending(config)
+    if held is None:
+        return {"pending_since": None, "commits": []}
+    return {"pending_since": instants.format_instant(datetime.fromtimestamp(held["since"], UTC)), "commits": repo.unpushed_subjects()}
 
 
 def _pace(ledger: Ledger, slug: str) -> JsonObject | None:
@@ -130,6 +140,8 @@ def render(data: JsonObject) -> str:
     lines += [f"ledger uncommitted={ledger['uncommitted']} unpushed={ledger['unpushed']} mode={ledger['mode']} remote={ledger['remote']}"]
     if ledger["remote_error"]:
         lines.append(f"ledger remote error: {ledger['remote_error']}")
+    if ledger["upload"]["pending_since"]:
+        lines.append(f"ledger upload pending since {ledger['upload']['pending_since']}: " + "; ".join(ledger["upload"]["commits"][:SHOWN_DIVERGENCES]))
     for target in data["targets"]:
         lines.append(f"target {target['target']} pending={target['pending']}{unbaselined(target)} synced={target['last_sync'] or 'never'}"
                      f" repos={'on' if target['repos'] else 'off'}"

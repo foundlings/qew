@@ -375,6 +375,15 @@ class LedgerRepo:
         return len(self._jj_ids(f'bookmarks(exact:"{self.branch}") ~ ::({remote})')) and len(
             self._jj_ids(f'::bookmarks(exact:"{self.branch}") ~ ::({remote}) ~ empty()'))
 
+    def unpushed_subjects(self, limit: int = 20) -> list[str]:
+        """The messages of the commits the remote does not have, newest first (at most `limit`); empty without a remote or git history."""
+        if not self.has_remote():
+            return []
+        ref = f"{self.remote}/{self.branch}"
+        known = self.run(["git", "rev-parse", "--verify", "-q", ref], check=False).returncode == 0
+        listed = self.run(["git", "log", "--format=%s", f"--max-count={limit}", f"{ref}..{self.branch}" if known else self.branch], check=False)
+        return listed.stdout.splitlines() if listed.returncode == 0 else []
+
     def tip(self) -> str:
         """The commit the checked-out ledger stands on ("" before its first commit)."""
         if self.vcs == "git":

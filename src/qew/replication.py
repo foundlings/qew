@@ -17,7 +17,7 @@ import time
 from typing import Any
 from collections.abc import Callable, Generator, Iterable, Iterator
 
-from qew import claim_authority, filelock, ledger_config, ledger_layout, ledger_store, op_gc, trace
+from qew import claim_authority, filelock, ledger_config, ledger_layout, ledger_store, op_gc, trace, uploads
 from qew.errors import QewError
 from qew.ledger_config import Config
 from qew.ledger_repo import LedgerRepo, RepoLocked
@@ -283,12 +283,16 @@ def _session(arguments: argparse.Namespace, verb: str | None, arm: bool) -> Gene
         real_stdout.write(shown.getvalue())
         real_stdout.flush()
         claim_authority.POSTED.clear()
+        seen = uploads.pending(config)  # deferred writes waiting before this write's own push: that push carries them
         if replicating and pending:
             _settle_claim(config, repo, pending)
+            if seen is not None and repo.unpushed() == 0:
+                uploads.settled(config, seen)
         confirmed, _AFTER_SETTLE[:] = list(_AFTER_SETTLE), []
         for callback in confirmed:
             callback()
         push_after = replicating and not pending
+        deferred = push_after and uploads.enabled(config, verb)  # nothing the first push to land decides: the upload follows, together with the others
     op_gc.start(config, repo)
     touched = _item_ids(_relative(config, entries), ledger_config.is_sharded(config.ledger_path)) if entries and verb != "board" else []
     if touched and push_after and _worker_starts(config):
@@ -296,13 +300,24 @@ def _session(arguments: argparse.Namespace, verb: str | None, arm: bool) -> Gene
         # waits on the push lock, so the two never touch the checkout at once.
         with _lock(config, "push.lock", verb):
             _after_write(config, touched)
-            _note(config, repo.push(rep.timeout_s), repo.last_failure)
+            _push_or_defer(config, repo, deferred, seen)
         return
     if push_after:
         # Outside the write lock: a slow remote must not queue every other writer behind this one.
-        _note(config, repo.push(rep.timeout_s), repo.last_failure)
+        _push_or_defer(config, repo, deferred, seen)
     if touched:
         _after_write(config, touched)
+
+
+def _push_or_defer(config: Config, repo: LedgerRepo, deferred: bool, seen: dict[str, float] | None) -> None:
+    """A deferred write is marked for the next upload; any other pushes now, and that push carries the deferred writes that were waiting."""
+    if deferred:
+        uploads.defer(config)
+        return
+    result = repo.push(config.replication.timeout_s)
+    _note(config, result, repo.last_failure)
+    if result in ("ok", "no-remote"):
+        uploads.settled(config, seen)
 
 
 def _write_claim_events(config: Config, repo: LedgerRepo, events: list[tuple[str, str, dict[str, Any]]]) -> None:
@@ -517,7 +532,7 @@ def _arm_miss_pull(arguments: argparse.Namespace, held: bool) -> None:
 
 def _pull_for_read(arguments: argparse.Namespace) -> None:
     """Reads see other agents' work: fetch and merge the ledger remote, at most every fetch_interval_s."""
-    if arguments.command in ("init", "hook", "status", "conflicts", "unlock", "pull", "gc"):
+    if arguments.command in ("init", "hook", "status", "conflicts", "unlock", "pull", "gc", "ledger"):
         return
     if arguments.command == "sync":
         from qew import cmd_sync
@@ -532,6 +547,8 @@ def _pull_for_read(arguments: argparse.Namespace) -> None:
     repo = LedgerRepo(config.ledger_path, rep.branch)
     if repo.vcs is None or rep.offline or not rep.auto_push or not (config.ledger_path / ledger_config.LEDGER_FILE).is_file():
         return
+    uploads.warn(config)
+    uploads.catch_up(config)  # a deferred write whose process ended: uploaded once its window has passed
     stamp = config.ledger_path / ".qew" / ("last-fetch" if repo.remote == "origin" else f"last-fetch-{repo.remote}")
     if stamp.exists() and time.time() - stamp.stat().st_mtime < rep.fetch_interval_s:
         return
