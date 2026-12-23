@@ -35,6 +35,14 @@ class SnapshotCacheWalk(unittest.TestCase):
         for argv in commands:
             self.assertEqual(self.out(*argv), self.out(*argv, env=NO_CACHE), f"qew {' '.join(argv)} differs with the cache")
 
+    def age_files(self) -> None:
+        """Make every item and event file (and directory) an hour old: nothing is then as new as the ledger's commit, which the
+        cache would otherwise read again as a possible write in flight."""
+        old = time.time() - 3600
+        for root in ("items", "events"):
+            for path in [*(self.world.ledger / root).rglob("*"), self.world.ledger / root]:
+                os.utime(path, (old, old))
+
     def make(self, title: str = "Work", *arguments: str) -> str:
         return self.world.create("--title", title, *arguments, "--quote", QUOTE)
 
@@ -43,7 +51,8 @@ class SnapshotCacheWalk(unittest.TestCase):
         first = self.world.create("--kind", "epic", "--title", "First", "--quote", QUOTE)
         self.make("Second", "--parent", first)
         self.assertEqual(self.world.run("start", first).returncode, 0)
-        time.sleep(2.2)  # the entries are old enough to be trusted
+        self.age_files()  # the entries are old enough to be trusted
+        self.out("list", "--json")
         warm = self.out("list", "--json")
         self.assertTrue(self.db.is_file())
         locked = []
@@ -119,7 +128,8 @@ class SnapshotCacheWalk(unittest.TestCase):
         """Prevents a poisoned cache living on: `qew check` reads the files itself, says what the cache got wrong and fixes it."""
         item = self.make("Real title")
         self.out("list")
-        time.sleep(2.2)
+        self.age_files()
+        self.out("list")
         self.out("list")
         connection = sqlite3.connect(self.db)
         connection.execute("update items set body = replace(body, 'Real title', 'Fake title') where id = ?", (item,))

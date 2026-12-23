@@ -9,12 +9,14 @@ import os
 import subprocess
 from pathlib import Path
 
+from qew import ledger_aliases
+
 TIMEOUT_S = 20.0
 
 
 def tip(ledger: Path) -> str:
     """The commit the checkout stands on (git HEAD, jj the working copy when it holds changes, else its parent); "" when unknown."""
-    if os.environ.get("QEW_INDEX_STATS"):
+    if os.environ.get("QEW_INDEX_STATS") or ledger_aliases.writes():  # a process that has written holds uncommitted files: its commit says nothing about them
         return ""
     if (ledger / ".jj").is_dir():
         found = _run(["jj", "--ignore-working-copy", "--no-pager", "--color", "never", "-R", str(ledger), "log", "--no-graph", "-r",

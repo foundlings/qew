@@ -57,8 +57,10 @@ def for_ledger(ledger: Path) -> SnapshotCache | None:
     return None if found.broken else found
 
 
-def _stamp(status: os.stat_result) -> tuple[str, int]:
-    return f"{status.st_mtime_ns}:{status.st_size}:{status.st_ino}", int(status.st_mtime_ns > time.time_ns() - RACY_NS)
+def _stamp(status: os.stat_result, since: int = 0) -> tuple[str, int]:
+    """(signature, racy): a file is racy when it is younger than RACY_NS, or (`since`) as new as the ledger's commit: it may be a write
+    in flight that the commit does not hold yet, so it is read again until a commit moves past it."""
+    return f"{status.st_mtime_ns}:{status.st_size}:{status.st_ino}", int(status.st_mtime_ns > time.time_ns() - RACY_NS or (since > 0 and status.st_mtime_ns >= since))
 
 
 class SnapshotCache:
@@ -167,11 +169,37 @@ class SnapshotCache:
 
     # -- the commit the cache was last made current at
     def stored_head(self) -> str:
-        return ""
+        """The commit the cache was last made current at ("" when none or unknown)."""
+        with self._lock:
+            try:
+                connection = self._connect()
+                try:
+                    row = connection.execute("select v from meta where k = 'head'").fetchone()
+                finally:
+                    connection.close()
+            except (sqlite3.Error, OSError):
+                return ""
+            return str(row[0]) if row is not None else ""
+
+    def set_head(self, head: str) -> None:
+        """Record that every cached row stands for the ledger at `head` (or, for a file newer than it, is marked racy)."""
+        with self._lock:
+            try:
+                connection = self._connect()
+                try:
+                    with connection:
+                        connection.execute("insert or replace into meta values('head', ?)", (head,))
+                finally:
+                    connection.close()
+            except (sqlite3.Error, OSError):
+                pass
 
     # -- items
-    def items(self, items_dir: Path, read: Callable[[str], str], verify: bool = False, sharded: bool = False) -> dict[str, str]:
-        """The text of every item file by directory name, reading only the files whose stat changed (all of them when `verify`)."""
+    def items(self, items_dir: Path, read: Callable[[str], str], verify: bool = False, sharded: bool = False, touched: set[str] | None = None,
+              since: int = 0) -> dict[str, str]:
+        """The text of every item file by directory name, reading only the files whose stat changed (all of them when `verify`).
+        With `touched` (the names a commit diff says changed since the cache was made current) a cached row that is not racy and not
+        named there is trusted without a stat."""
         with self._lock:
             self._load()
             known = self._items
@@ -182,12 +210,15 @@ class SnapshotCache:
             except OSError:
                 entries = []
             for entry in entries:
+                row = known.get(entry.name)
+                if touched is not None and not verify and row is not None and not row[1] and entry.name not in touched:
+                    current[entry.name] = (row[0], 0)
+                    continue
                 try:
                     status = os.stat(os.path.join(entry.path, "item.md"))
                 except OSError:
                     continue
-                current[entry.name] = _stamp(status)
-                row = known.get(entry.name)
+                current[entry.name] = _stamp(status, since)
                 if verify or row is None or row[0] != current[entry.name][0] or row[1]:
                     stale.append(entry.name)
             fresh = _read_all(stale, read)
@@ -269,7 +300,7 @@ class SnapshotCache:
 
     # -- events
     def events(self, locate: Callable[[str], Path], homes: set[str], read: Callable[[Path], Rows],
-               verify: bool = False) -> tuple[dict[str, Rows], frozenset[str]]:
+               verify: bool = False, touched: set[str] | None = None, since: int = 0) -> tuple[dict[str, Rows], frozenset[str]]:
         """The event files (name, text) of each wanted events directory, reading only the directories whose stat changed, and the
         directories whose files were all validated when they entered the cache (a reader may skip validating those again; a verifying
         read trusts none)."""
@@ -278,12 +309,15 @@ class SnapshotCache:
             signatures: dict[str, tuple[str, int]] = {}
             stale: list[str] = []
             for home in homes:
+                row = self._homes.get(home)
+                if touched is not None and not verify and row is not None and not row[1] and home not in touched:
+                    signatures[home] = (row[0], 0)
+                    continue
                 try:
                     status = os.stat(locate(home))
                 except OSError:
                     continue
-                signatures[home] = _stamp(status)
-                row = self._homes.get(home)
+                signatures[home] = _stamp(status, since)
                 if verify or row is None or row[0] != signatures[home][0] or row[1]:
                     stale.append(home)
             fresh = _read_all(stale, lambda home: read(locate(home)))

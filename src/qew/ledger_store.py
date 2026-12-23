@@ -356,8 +356,9 @@ class Ledger:
         """The text of every item file and event file, through the snapshot cache (`snapshot_cache`): only the files whose stat
         changed are read. `verify` reads them all, counts what the cache had wrong and repairs it (`qew check`)."""
         cache = snapshot_cache.for_ledger(self.path)
+        head, touched, since = self._cache_commit(cache) if cache is not None and not verify else ("", None, 0)
         if cache is not None:
-            texts = cache.items(self.items_dir, self._raw_item, verify, self.sharded)
+            texts = cache.items(self.items_dir, self._raw_item, verify, self.sharded, touched, since)
         else:
             names = sorted(path.name for path in self.homes_in(self.items_dir) if (path / ITEM_FILE).is_file())
             texts = dict(zip(names, _parallel(self._raw_item, names), strict=True))
@@ -366,12 +367,31 @@ class Ledger:
         homes = {item_id: [item_id, *aliases.of(item_id)] for item_id in ids}
         wanted = {home for each in homes.values() for home in each}
         if cache is not None:
-            rows, trusted = cache.events(lambda name: self.home(self.events_dir, name), wanted, self._event_rows, verify)
+            rows, trusted = cache.events(lambda name: self.home(self.events_dir, name), wanted, self._event_rows, verify, touched, since)
+            if head:
+                cache.set_head(head)
         else:
             trusted = frozenset()
             listed = sorted(wanted)
             rows = dict(zip(listed, _parallel(lambda home: self._event_rows(self.home(self.events_dir, home)), listed), strict=True))
         return Files(ids, texts, aliases, homes, rows, trusted)
+
+    def _cache_commit(self, cache: snapshot_cache.SnapshotCache) -> tuple[str, set[str] | None, int]:
+        """(commit now, the names a commit diff says changed since the cache was made current or None when that is unknown, the time
+        from which a file counts as possibly uncommitted). The names are every path component under items/ and events/ of a changed file."""
+        if not self.commits:
+            return "", None, 0
+        head = ledger_head.tip(self.path)
+        if not head:
+            return "", None, 0
+        since = ledger_head.tip_time_ns(self.path, head) - snapshot_cache.RACY_NS
+        stored = cache.stored_head()
+        if not stored:
+            return head, None, since
+        paths = [] if stored == head else ledger_head.changed(self.path, stored, head)
+        if paths is None:
+            return head, None, since
+        return head, {part for path in paths for part in path.split("/")[1:-1]}, since
 
     def snapshot(self, verify: bool = False, lazy: bool = True) -> Snapshot:
         """The ledger as of now. `lazy` is for a write verb that reads a few items by id: the item list comes from the alias map

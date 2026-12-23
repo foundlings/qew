@@ -80,6 +80,7 @@ class SnapshotByHeadWalk(unittest.TestCase):
         """Prevents a command not seeing its own uncommitted write: after this process wrote, the commit no longer vouches for the cache."""
         from qew import ledger_aliases
 
+        self.addCleanup(setattr, ledger_aliases, "_writes", ledger_aliases.writes())  # one process is one command: the count must not leak into other tests
         self.ledger.read_files()
         self.ledger.read_files()
         os.environ["QEW_ACTOR"] = "tester"
