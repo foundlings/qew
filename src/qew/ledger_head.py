@@ -49,9 +49,9 @@ def tip_time_ns(ledger: Path, commit: str) -> int:
         return 0
 
 
-def changed(ledger: Path, old: str, new: str) -> list[str] | None:
-    """The ledger-relative paths of items and events that differ between two commits; None when git cannot say (an unknown commit)."""
-    found = _run(["git", "-C", str(ledger), "diff-tree", "-r", "--name-only", "--no-renames", "-z", old, new, "--", "items", "events"])
+def changed(ledger: Path, old: str, new: str, directories: tuple[str, ...] = ("items", "events")) -> list[str] | None:
+    """The ledger-relative paths under `directories` that differ between two commits; None when git cannot say (an unknown commit)."""
+    found = _run(["git", "-C", str(ledger), "diff-tree", "-r", "--name-only", "--no-renames", "-z", old, new, "--", *directories])
     return None if found is None else [path for path in found.split("\0") if path]
 
 
