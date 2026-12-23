@@ -20,7 +20,7 @@ from qew.ledger_config import Config
 from qew.ledger_event import Event, State, fold, parse_event
 from qew.ledger_ids import LETTER_JUMP, letter_rank, letters_head, next_id, valid_id
 from qew.ledger_item import DEFAULT_PRIORITY, Item, Kind, from_header
-from qew.ledger_store import Ledger, actor, now
+from qew.ledger_store import Ledger, Snapshot, actor, now
 from qew.plan_file import KEY_SOURCE, Entry, Plan
 from qew.requester import require_quote
 
@@ -249,10 +249,20 @@ def prepare(
     if all(not item.needs and not item.parent and item_id not in snapshot.items for item_id, item in fresh.items()):
         graph_rules.validate_edges(fresh, list(fresh))  # new items with no edge cannot join a cycle: the ledger is not read for them
     else:
-        graph_rules.validate_edges({**snapshot.items, **fresh}, list(fresh))
+        graph_rules.validate_edges(_edge_view(snapshot, fresh), list(fresh))
     attach_batch.plan(ledger, [request for p in planned for request in p.attachments])  # refuse a bad file before any write
     comment_batch.plan(ledger, [found for p in planned for found in p.comments])  # and a bad comment
     return planned
+
+
+def _edge_view(snapshot: Snapshot, fresh: dict[str, Item]) -> dict[str, graph_rules.Edged]:
+    """Every item as the edge rules read it: from the edge index when the snapshot has one (no item is read), else from the items."""
+    edges = snapshot.edges()
+    if edges is None:
+        return {**snapshot.items, **fresh}
+    view: dict[str, graph_rules.Edged] = {item_id: graph_rules.Edges(item_id, Kind(node.kind), node.parent, node.needs) for item_id, node in edges.nodes.items()}
+    view.update(fresh)
+    return view
 
 
 def operations(planned: list[Planned]) -> list[JsonObject]:

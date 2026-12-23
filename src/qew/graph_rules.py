@@ -4,15 +4,41 @@
 """
 
 from collections.abc import Iterable, Mapping
+from dataclasses import dataclass
+from typing import Protocol
 
 from qew.errors import QewError
-from qew.ledger_item import Item, Kind
+from qew.ledger_item import Kind
 
 # Which parent kinds may hold each child kind: epic > issue > task, and a task may also sit directly under an epic.
 PARENT_KINDS: dict[Kind, tuple[Kind, ...]] = {Kind.EPIC: (Kind.EPIC,), Kind.ISSUE: (Kind.EPIC,), Kind.TASK: (Kind.ISSUE, Kind.EPIC)}
 
 
-def _components(items: Mapping[str, Item]) -> dict[str, int]:
+class Edged(Protocol):
+    """What the edge rules read of an item: its id, kind, parent and needs (an `Item`, or an `Edges` from the edge index)."""
+
+    @property
+    def id(self) -> str: ...
+
+    @property
+    def kind(self) -> Kind: ...
+
+    @property
+    def parent(self) -> str: ...
+
+    @property
+    def needs(self) -> tuple[str, ...]: ...
+
+
+@dataclass(frozen=True)
+class Edges:
+    id: str
+    kind: Kind
+    parent: str
+    needs: tuple[str, ...]
+
+
+def _components(items: Mapping[str, Edged]) -> dict[str, int]:
     """Strongly connected component number of every item along `needs` (iterative Tarjan, linear time)."""
     index: dict[str, int] = {}
     low: dict[str, int] = {}
@@ -60,7 +86,7 @@ def _components(items: Mapping[str, Item]) -> dict[str, int]:
     return component
 
 
-def _cycle_path(items: Mapping[str, Item], start: str, members: set[str]) -> list[str]:
+def _cycle_path(items: Mapping[str, Edged], start: str, members: set[str]) -> list[str]:
     """A path from `start` back to itself inside one component (iterative depth-first)."""
     seen = {start}
     path = [start]
@@ -80,7 +106,7 @@ def _cycle_path(items: Mapping[str, Item], start: str, members: set[str]) -> lis
     return [start, start]
 
 
-def validate_edges(items: Mapping[str, Item], changed: Iterable[str]) -> None:
+def validate_edges(items: Mapping[str, Edged], changed: Iterable[str]) -> None:
     """Refuse (exit 2) a graph where a changed item, or an item under a changed one, has a bad edge."""
     changed_ids = list(dict.fromkeys(changed))
     for item_id in changed_ids:
@@ -108,7 +134,7 @@ def validate_edges(items: Mapping[str, Item], changed: Iterable[str]) -> None:
             raise QewError(f"needs cycle: {' -> '.join(_cycle_path(items, item_id, members))}", 2)
 
 
-def _check_parent_cycles(items: Mapping[str, Item], changed: list[str]) -> None:
+def _check_parent_cycles(items: Mapping[str, Edged], changed: list[str]) -> None:
     """Epics nest, so a parent chain can loop: walk up from each changed item and refuse a chain that meets itself."""
     for item_id in changed:
         path = [item_id]
@@ -122,7 +148,7 @@ def _check_parent_cycles(items: Mapping[str, Item], changed: list[str]) -> None:
             current = items[current].parent
 
 
-def _check_nesting(items: Mapping[str, Item], changed: list[str]) -> None:
+def _check_nesting(items: Mapping[str, Edged], changed: list[str]) -> None:
     """The changed items under their parents, and the items under the changed ones (a kind change can orphan them)."""
     wanted = set(changed)
     for item in items.values():
