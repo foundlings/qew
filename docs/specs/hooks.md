@@ -22,7 +22,8 @@ They run `qew hook session-start|pre-tool|post-tool --agent NAME`; the agent pay
 - **session-start** prints the `qew prime` context in its hook variant (commands.md): counts, four convention
   lines, then Next ready, Active, Blocked and Contradictions with at most 3 quoted titles per section (64 bytes
   each), the verbs `ready start evidence complete show draft`, and titles that hide text withheld and named under
-  Contradictions. The whole text is at most 2000 bytes. Outside a
+  Contradictions. The whole text is at most 2000 bytes. When reading the ledger takes longer than 3 s (`QEW_HOOK_BUDGET_S`), it
+  prints one line (`Qew ledger summary skipped ... Run qew status`) and exits 0 at once: the agents cut a hook off after 10 s. Outside a
   Qew repository, or on an unreadable ledger, it prints nothing. opencode has no session-start
   entry (its plugin API has no context-injection point at session start).
 - **pre-tool** answers at once, without loading the CLI (`qew.entry`), when the command names none of `gh glab tea fj curl wget http xh push` (a substring test on the text

@@ -2,8 +2,10 @@
 
 import argparse
 import json
+import os
 from pathlib import Path
 import sys
+import threading
 
 from qew import (
     claude_hook, cmd_items, codex_hook, inbox, ledger_check, ledger_conflicts, prime, cursor_hook, git_hook, hook_guard, hook_merge, hook_words, ledger_config,
@@ -70,6 +72,9 @@ def run(arguments: argparse.Namespace) -> bool:
         return True
     if text:
         print(text)
+    if _ABANDONED:
+        sys.stdout.flush()
+        os._exit(0)  # the abandoned read still runs: a normal exit would wait for it
     if code:
         sys.stdout.flush()
         raise SystemExit(code)
@@ -144,10 +149,37 @@ _PUSH_CHECK_SECONDS = 5.0  # under the callers' own cap (foundlings: 10 s), so a
 
 # -- hook events
 
+_ABANDONED = False
+SESSION_START_BUDGET_S = 3.0  # the agents cut a hook off after 10 s and report it failed: answer before that, with less
+
+
+def _session_start(cwd: Path | None) -> str:
+    """The ledger summary, or one line when reading the ledger outlasts the budget (`QEW_HOOK_BUDGET_S`)."""
+    global _ABANDONED
+    found: list[str | None] = []
+    failure: list[BaseException] = []
+
+    def work() -> None:
+        try:
+            found.append(_prime(cwd))
+        except BaseException as error:  # noqa: BLE001 - handed to the caller, which owns the hook's leniency
+            failure.append(error)
+
+    worker = threading.Thread(target=work, daemon=True)
+    worker.start()
+    worker.join(float(os.environ.get("QEW_HOOK_BUDGET_S", SESSION_START_BUDGET_S)))
+    if worker.is_alive():
+        _ABANDONED = True
+        return "Qew ledger summary skipped: the ledger is slow to read. Run `qew status` or `qew ready`."
+    if failure:
+        raise failure[0]
+    return found[0] or ""
+
+
 def _answer(event: str, agent: str, raw: str) -> tuple[str, int]:
     command, cwd = _payload(raw)
     if event == "session-start":
-        return _render_context(agent, "SessionStart", _prime(cwd)), 0
+        return _render_context(agent, "SessionStart", _session_start(cwd) if ledger_config.find_root(cwd) is not None else None), 0
     if event == "pre-tool":
         return _pre_tool(agent, command, cwd)
     notes = [_push_reminder(command, cwd), hook_merge.reminder(command, cwd)] if command else []
