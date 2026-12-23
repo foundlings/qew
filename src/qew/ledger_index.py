@@ -197,7 +197,8 @@ def current(store: Path | None, ids: list[str], item_file: Callable[[str], Path]
         touched = None if paths is None else _touched(paths, set(ids), commits.canonical)
     if touched is not None:
         for item_id in ids:
-            kept = None if item_id in touched else _node_of(stored.get(item_id))
+            record = stored.get(item_id)
+            kept = None if item_id in touched or record is None or record[2] == RACY else _node_of(record)  # racy: read while a writer held the lock
             if kept is None:
                 stale.append(item_id)
             else:
@@ -229,13 +230,19 @@ def current(store: Path | None, ids: list[str], item_file: Callable[[str], Path]
                         nodes[again] = _node(items[again], folds[again])
                     break
                 nodes[item_id] = _node(item, folded)
-    if path is not None and (stale or set(stored) != set(ids) or head != stored_head):
-        trusted = head if commits is not None and head and commits.quiet() else ""  # a write in flight may yet roll back: its files are not a commit
+    if path is not None:
+        quiet = commits is None or commits.quiet()
         if touched is not None:
-            records = {item_id: stored[item_id] if item_id in stored and item_id not in stale else _record("-", "-", False, nodes[item_id]) for item_id in ids}
+            # an item read while a writer held the lock may be a state that is rolled back: marked, it is read again next time
+            records = {item_id: stored[item_id] if item_id in stored and item_id not in stale else _record("-", "-", not quiet, nodes[item_id]) for item_id in ids}
+            trusted = head
         else:
             records = {item_id: _record(*signed[item_id], nodes[item_id]) for item_id in ids}
-        _persist(path, records, trusted)
+            trusted = head if quiet else ""
+        if trusted == "" and stored_head:
+            pass  # never replace a known commit with nothing: the next reader can still diff from it
+        elif head != stored_head or records != stored:
+            _persist(path, records, trusted)
     return LedgerIndex(nodes)
 
 
