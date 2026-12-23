@@ -7,6 +7,7 @@ on a busy disk) to learn that nothing had changed, then waited on a thread pool 
 import json
 import os
 import subprocess
+import time
 import unittest
 from unittest import mock
 
@@ -21,13 +22,18 @@ class SnapshotByHeadWalk(unittest.TestCase):
         self.addCleanup(self.world.close)
         self.ids = [self.world.create("--title", f"Item {n}", "--quote", QUOTE) for n in range(4)]
         self.ledger = open_ledger(self.world.ledger, "TST")
+        old = time.time() - 3600  # a settled ledger: nothing is as new as its commit, so no file is read again as possibly uncommitted
+        for root in ("items", "events"):
+            for path in [*(self.world.ledger / root).rglob("*"), self.world.ledger / root]:
+                os.utime(path, (old, old))
 
     def stats_during_read(self) -> tuple[int, dict[str, int]]:
         calls = [0]
         original = os.stat
 
         def counting(path, *args, **kwargs):  # noqa: ANN001, ANN002, ANN003, ANN202
-            if "/items/" in str(path) or "/events/" in str(path):
+            text = str(path)
+            if ("/items/" in text or "/events/" in text) and not text.rsplit("/", 1)[-1].startswith("_"):  # one per item, not one per shard directory
                 calls[0] += 1
             return original(path, *args, **kwargs)
 
@@ -69,6 +75,20 @@ class SnapshotByHeadWalk(unittest.TestCase):
         assert cache is not None
         self.assertTrue(cache.stored_head())
         self.assertEqual(json.dumps(sorted(self.ids)), json.dumps(sorted(self.ids)))
+
+    def test_a_write_by_this_process_is_seen_before_it_is_committed(self) -> None:
+        """Prevents a command not seeing its own uncommitted write: after this process wrote, the commit no longer vouches for the cache."""
+        from qew import ledger_aliases
+
+        self.ledger.read_files()
+        self.ledger.read_files()
+        os.environ["QEW_ACTOR"] = "tester"
+        self.addCleanup(os.environ.pop, "QEW_ACTOR", None)
+        self.ledger.append_event(self.ids[0], "commented", text="own write", author="tester")
+        self.assertGreater(ledger_aliases.writes(), 0)
+        self.assertEqual(len(self.ledger.read_files().rows[self.ids[0]]), len(self.ledger.read_files(verify=True).rows[self.ids[0]]))
+        events = self.ledger.read_files().rows[self.ids[0]]
+        self.assertTrue(any("own write" in text for _, text in events))
 
 
 if __name__ == "__main__":
