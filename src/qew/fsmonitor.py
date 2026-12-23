@@ -71,8 +71,28 @@ def enable(ledger: Path) -> None:
             raise QewError(f"could not enable watchman in {ledger}: {done.stderr.strip()[:200]}", 4)
 
 
+
 def ignore_cache(ledger: Path) -> bool:
-    return False
+    """Tell watchman to ignore `.qew/` (the caches qew writes on every read) in this ledger's `.watchmanconfig`, kept out of the repository
+    through `.git/info/exclude`. True when the file changed; an existing config keeps its other settings and one that is not JSON is
+    left alone. A watch made before the change needs `reset` to learn it."""
+    config = ledger / ".watchmanconfig"
+    try:
+        document: object = json.loads(config.read_text(encoding="utf-8")) if config.exists() else {}
+    except (OSError, ValueError):
+        return False
+    if not isinstance(document, dict):
+        return False
+    ignored = document.get("ignore_dirs", [])
+    if not isinstance(ignored, list) or ".qew" in ignored:
+        return False
+    config.write_text(json.dumps({**document, "ignore_dirs": [*ignored, ".qew"]}, indent=2) + "\n", encoding="utf-8")
+    exclude = ledger / ".git" / "info" / "exclude"
+    if exclude.parent.is_dir():
+        text = exclude.read_text(encoding="utf-8") if exclude.exists() else ""
+        if ".watchmanconfig" not in text.split():
+            exclude.write_text(text + ("" if text.endswith("\n") or not text else "\n") + ".watchmanconfig\n", encoding="utf-8")
+    return True
 
 
 def _watchman(*arguments: str) -> dict[str, object]:

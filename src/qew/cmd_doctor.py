@@ -17,14 +17,19 @@ def run(arguments: argparse.Namespace) -> bool:
     config = ledger_config.load()
     if arguments.fix:
         fsmonitor.enable(config.ledger_path)
+        ignored = fsmonitor.ignore_cache(config.ledger_path)  # `.qew/` is written on every read: watchman need not watch it
         if fsmonitor.state(config.ledger_path) is fsmonitor.State.ENABLED:
             try:
                 crawled = fsmonitor.recrawls(config.ledger_path)
             except QewError:
                 crawled = 0  # a watchman that does not answer is named by the report below; there is nothing to reset
-            if crawled:
-                fsmonitor.reset(config.ledger_path)
-                print(f"reset the watchman watch of {config.ledger_path}; the next jj snapshot scans the tree once")
+            if crawled or ignored:  # a watch made before the config exists does not know it
+                try:
+                    fsmonitor.reset(config.ledger_path)
+                except QewError as error:
+                    print(f"warning: {error}; the watch was not reset")
+                else:
+                    print(f"reset the watchman watch of {config.ledger_path}; the next jj snapshot scans the tree once")
     found = fsmonitor.state(config.ledger_path)
     problem = fsmonitor.warning(config.ledger_path)
     stalled = found is fsmonitor.State.ENABLED and not fsmonitor.check(config.ledger_path)
