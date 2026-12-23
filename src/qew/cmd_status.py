@@ -79,11 +79,13 @@ def collect(config: Config) -> JsonObject:
     pending = pending_by_target(ledger, mirrors)
     snapshot = ledger.snapshot()
     ids = list(snapshot.items)
+    edges = snapshot.edges()
+    watched = sorted(item_id for item_id, node in edges.nodes.items() if node.watched) if edges is not None else None  # the only items with anything to report
     divergences = [
         _contested(item_id, e, snapshot.folds[item_id].owner) if e.type == "claimed" else
         {"id": e.id, "item": item_id, "target": e.get("target"), "field": e.get("field"),
          "forge": e.get("forge"), "ledger": e.get("ledger")}
-        for item_id in snapshot.items for e in snapshot.folds[item_id].divergences
+        for item_id in (snapshot.items if watched is None else watched) for e in snapshot.folds[item_id].divergences
     ]
     return {
         "authority": {"primary": config.authority},
@@ -101,11 +103,11 @@ def collect(config: Config) -> JsonObject:
             for slug, rows in pending.items()
         ],
         "claims": {
-            "provisional": [{"item": item_id, "owner": event.get("owner")} for item_id, event in claim_reconcile.provisional_claims(snapshot)],
-            "lost": [{"item": item_id, "winner": winner} for item_id, winner in claim_reconcile.lost_provisional_claims(snapshot)],
+            "provisional": [{"item": item_id, "owner": event.get("owner")} for item_id, event in claim_reconcile.provisional_claims(snapshot, watched)],
+            "lost": [{"item": item_id, "winner": winner} for item_id, winner in claim_reconcile.lost_provisional_claims(snapshot, watched)],
         },
         "divergences": divergences,
-        "conflicts": len(ledger_conflicts.collect(config, snapshot)),
+        "conflicts": len(ledger_conflicts.collect(config, snapshot, watched)),
         "sync": {"retry_after": max(0, int(syncworker.retry_at(config) - time.time()))},
         "layout": {"schema": ledger.schema, "current": ledger_config.CURRENT_SCHEMA, "notice": ledger_layout.notice(ledger.schema) or None},
     }

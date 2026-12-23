@@ -247,20 +247,22 @@ class Ledger:
         return self._events_of(item_id, homes, {home: self._event_rows(self.home(self.events_dir, home)) for home in homes})
 
     def mirrors_by_item(self, item_ids: Iterable[str]) -> dict[str, list[MirrorRecord]]:
-        """`load_mirrors` of every item in one pass: only the items with a mirror directory are read, and the answer is kept until
-        this process writes (a read verb asks it for each of its questions)."""
+        """`load_mirrors` of every item in one pass: only the items with a mirror directory are read, several at once, and what a
+        read verb already asked for is kept until this process writes (so its next question reads only the items it has not seen)."""
         key = str(self.path)
         everyone = list(item_ids)
         kept = _MIRRORS.get(key)
-        if _SHARING and kept is not None and kept[0] == ledger_aliases.writes() and all(item_id in kept[1] for item_id in everyone):
-            return {item_id: kept[1][item_id] for item_id in everyone}
-        present = {path.name for path in self.homes_in(self.mirrors_dir)}
-        wanted = [item_id for item_id in everyone if present.intersection((item_id, *self.aliases().of(item_id)))]
-        found: dict[str, list[MirrorRecord]] = {item_id: [] for item_id in everyone}
-        found.update(zip(wanted, _parallel(self.load_mirrors, wanted), strict=True))  # the reads wait on the disk: several at once
-        if _SHARING:
-            _MIRRORS[key] = (ledger_aliases.writes(), found)
-        return found
+        known: dict[str, list[MirrorRecord]] = kept[1] if _SHARING and kept is not None and kept[0] == ledger_aliases.writes() else {}
+        missing = [item_id for item_id in everyone if item_id not in known]
+        if missing:
+            present = {path.name for path in self.homes_in(self.mirrors_dir)}
+            wanted = [item_id for item_id in missing if present.intersection((item_id, *self.aliases().of(item_id)))]
+            read: dict[str, list[MirrorRecord]] = {item_id: [] for item_id in missing}
+            read.update(zip(wanted, _parallel(self.load_mirrors, wanted), strict=True))  # the reads wait on the disk: several at once
+            known = {**known, **read}
+            if _SHARING:
+                _MIRRORS[key] = (ledger_aliases.writes(), known)
+        return {item_id: known[item_id] for item_id in everyone}
 
     def load_mirrors(self, item_id: str) -> list[MirrorRecord]:
         """Mirror records: the committed identity merged with the item's committed baseline."""

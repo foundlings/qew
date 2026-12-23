@@ -6,6 +6,7 @@ The rest settle themselves and are not listed: a rejected push is retried after 
 issue is closed by the pull, a lost claim is final, mirror-only merge conflicts take the remote copy.
 """
 
+from collections.abc import Iterable
 from dataclasses import dataclass
 from enum import Enum
 
@@ -87,9 +88,10 @@ class Conflict:
         return "\n".join(lines)
 
 
-def divergences(snapshot: Snapshot) -> list[Conflict]:
+def divergences(snapshot: Snapshot, ids: Iterable[str] | None = None) -> list[Conflict]:
+    """The open divergences and contested claims; `ids` names the only items that can have any (the index's watched ones)."""
     found = []
-    for item_id in sorted(snapshot.items):
+    for item_id in sorted(snapshot.items if ids is None else ids):
         fold = snapshot.folds[item_id]
         for event in fold.divergences:
             if event.type == "claimed":  # a second effective claim: the holder by event order against the contender
@@ -135,10 +137,10 @@ def merge_conflict(config: Config) -> Conflict | None:
                     _differences(repo, pending, sharded), owned)
 
 
-def collect(config: Config, snapshot: Snapshot) -> list[Conflict]:
+def collect(config: Config, snapshot: Snapshot, ids: Iterable[str] | None = None) -> list[Conflict]:
     """The ledger merge conflict first (it blocks every write), then divergences and contests."""
     merge = merge_conflict(config)
-    return ([merge] if merge else []) + divergences(snapshot)
+    return ([merge] if merge else []) + divergences(snapshot, ids)
 
 
 def clipped_discard(text: str | None) -> str | None:

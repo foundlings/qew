@@ -26,7 +26,7 @@ from qew.errors import QewError
 from qew.ledger_event import Event, Folded, State
 from qew.ledger_item import Item
 
-FORMAT = 4
+FORMAT = 5
 FILE = "index.json"
 RACY_NS = 2_000_000_000
 REBUILD_FROM = 2000  # more changed items than this are cheaper to read through the full snapshot
@@ -51,6 +51,7 @@ class Node:
     kind: str = ""  # what a mirror's `select` and `qew sync` ask without reading the item
     state: str = ""  # the folded state ("" for an item that has none yet)
     last_event: str = ""  # the id of the newest event: a mirror whose `synced_event` differs has an update pending
+    watched: bool = False  # carries an open divergence or a provisional claim: the only items `qew status` has to fold
 
 
 class LedgerIndex:
@@ -106,7 +107,8 @@ def _node(item: Item, folded: Folded, events: list[Event]) -> Node:
     return Node(item.parent, tuple(item.needs), folded.owner if folded.state == State.CLAIMED and folded.owner else "", item.discovered_from,
                 str(closure.get("duplicate_of") or "") if closure is not None else "", str(closure.get("superseded_by") or "") if closure is not None else "",
                 item.title, tuple(item.labels), tuple((name, tuple(values)) for name, values in item.fields), item.priority,
-                folded.state not in (None, State.DRAFT), item.kind.value, folded.state.value if folded.state else "", events[-1].id if events else "")
+                folded.state not in (None, State.DRAFT), item.kind.value, folded.state.value if folded.state else "", events[-1].id if events else "",
+                bool(folded.divergences) or any(event.type in ("claimed", "claim_lost") and event.get("provisional") for event in events))
 
 
 def _signature(path: Path, directory: bool) -> tuple[str, int]:
@@ -145,23 +147,23 @@ def _persist(path: Path, records: dict[str, list[object]], head: str) -> None:
 def _record(item_signature: str, events_signature: str, racy: bool, node: Node) -> list[object]:
     return [item_signature, events_signature, RACY if racy else "", node.parent, list(node.needs), node.claimed_by, node.discovered_from,
             node.duplicate_of, node.superseded_by, node.title, list(node.labels), [[name, list(values)] for name, values in node.fields], node.priority,
-            node.open_to_search, node.kind, node.state, node.last_event]
+            node.open_to_search, node.kind, node.state, node.last_event, node.watched]
 
 
 def _usable(record: list[object] | None, item_signature: str, events_signature: str) -> Node | None:
     """The record's node when it was read from exactly these files and was not racy."""
-    if record is None or len(record) != 17 or record[0] != item_signature or record[1] != events_signature or record[2] == RACY:
+    if record is None or len(record) != 18 or record[0] != item_signature or record[1] != events_signature or record[2] == RACY:
         return None
     return _node_of(record)
 
 
 def _node_of(record: list[object] | None) -> Node | None:
     """The record's node, whatever it was read from; None when the record is damaged."""
-    if record is None or len(record) != 17:
+    if record is None or len(record) != 18:
         return None
-    parent, needs, claimed, discovered, duplicate, superseded, title, labels, fields, priority, open_to_search, kind, state, last_event = record[3:17]
+    parent, needs, claimed, discovered, duplicate, superseded, title, labels, fields, priority, open_to_search, kind, state, last_event, watched = record[3:18]
     if (not isinstance(parent, str) or not isinstance(needs, list) or not all(isinstance(text, str) for text in (claimed, discovered, duplicate, superseded, title))
-            or not isinstance(labels, list) or not isinstance(fields, list) or not isinstance(priority, int) or not isinstance(open_to_search, bool)
+            or not isinstance(labels, list) or not isinstance(fields, list) or not isinstance(priority, int) or not isinstance(open_to_search, bool) or not isinstance(watched, bool)
             or not all(isinstance(text, str) for text in (kind, state, last_event))):
         return None
     try:
@@ -169,7 +171,7 @@ def _node_of(record: list[object] | None) -> Node | None:
     except (TypeError, ValueError):
         return None
     return Node(parent, tuple(str(need) for need in needs), str(claimed), str(discovered), str(duplicate), str(superseded), str(title),
-                tuple(str(label) for label in labels), kept_fields, priority, open_to_search, str(kind), str(state), str(last_event))
+                tuple(str(label) for label in labels), kept_fields, priority, open_to_search, str(kind), str(state), str(last_event), watched)
 
 
 @dataclass(frozen=True)

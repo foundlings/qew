@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from enum import Enum
 import secrets
 from typing import Any
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 
 from qew import claim_authority, ledger_config
 from qew.forge import Forge, ForgeError
@@ -65,15 +65,16 @@ def _provisional_in(snapshot: Snapshot, item_id: str) -> list[Event]:
     return found
 
 
-def provisional_claims(snapshot: Snapshot) -> list[tuple[str, Event]]:
-    """(item id, claimed event) of every provisional claim still waiting for the arbiter."""
-    return [(item_id, event) for item_id in snapshot.events for event in _provisional_in(snapshot, item_id)]
+def provisional_claims(snapshot: Snapshot, ids: Iterable[str] | None = None) -> list[tuple[str, Event]]:
+    """(item id, claimed event) of every provisional claim still waiting for the arbiter; `ids` names the only items that can have one."""
+    return [(item_id, event) for item_id in (snapshot.events if ids is None else ids) for event in _provisional_in(snapshot, item_id)]
 
 
-def lost_provisional_claims(snapshot: Snapshot) -> list[tuple[str, Any]]:
+def lost_provisional_claims(snapshot: Snapshot, ids: Iterable[str] | None = None) -> list[tuple[str, Any]]:
     """(item id, winner) of offline claims that were lost and whose item is still open and not re-claimed by the loser."""
     found = []
-    for item_id, events in snapshot.events.items():
+    for item_id in snapshot.events if ids is None else ids:
+        events = snapshot.events[item_id]
         folded = snapshot.folds[item_id]
         if folded.state not in (State.APPROVED, State.CLAIMED):
             continue

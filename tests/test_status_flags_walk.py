@@ -54,8 +54,9 @@ class StatusFlagsWalk(unittest.TestCase):
             builds[0] += 1
             return assemble(self, verify)
 
+        # three items: reading all of them one by one adapts to a full build, reading the two flagged ones does not
         with mock.patch.object(ledger_check, "load", counting_load), mock.patch.object(Ledger, "_assemble", counting_assemble), \
-                mock.patch.object(ledger_store, "ADAPT_AFTER", 1):
+                mock.patch.object(ledger_store, "ADAPT_AFTER", 2):
             seen = self.collect()
         self.assertEqual(seen, expected)
         self.assertEqual([row["item"] for row in seen["claims"]["provisional"]], [self.claimed])  # type: ignore[index]
