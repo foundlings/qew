@@ -1243,10 +1243,12 @@ def land_declared(config: Config, merged: list[tuple[Loaded, str]], merge_sha: s
     ledger = merged[0][0].snapshot.ledger
     code_vcs.refresh(config.root)
     members = [pr_land.Member(loaded.record, head, pr_links.load(ledger, loaded.record.mirror_file)) for loaded, head in merged]
-    own = {member.record.number: pr_land._own(config, member, merge_sha) for member in members}
-    with replication.section("pr-land"):
-        lines = pr_land.land(config, members, merge_sha, own, integrator).lines
-        pr_links.record_report(ledger, members[0].record.mirror_file, lines)
+    with code_vcs.remembering():  # every question about the target is asked of git or jj once, before the lock, and answered from memory inside it
+        pr_land.prefetch(config, members)
+        own = {member.record.number: pr_land._own(config, member, merge_sha) for member in members}
+        with replication.section("pr-land"):
+            lines = pr_land.land(config, members, merge_sha, own, integrator).lines
+            pr_links.record_report(ledger, members[0].record.mirror_file, lines)
     try:
         project_links(config, members[0].record.number, None, owned=False)
     except QewError as error:

@@ -1,7 +1,10 @@
 """Ask the code repo's VCS (jj or git) whether a change is an ancestor of the target branch."""
 
 import bisect
+from collections.abc import Callable, Generator
+from contextlib import contextmanager
 from enum import Enum
+from typing import cast
 import os
 from pathlib import Path
 import re
@@ -40,7 +43,32 @@ def run_git(root: Path, *argv: str) -> subprocess.CompletedProcess[str]:
     return _run(root, ["git", *argv])
 
 
-def _jj_target(root: Path, target: str) -> str:
+_MEMO: dict[tuple[object, ...], object] | None = None  # answers of this landing, while `remembering` is active
+
+
+@contextmanager
+def remembering() -> Generator[None]:
+    """Inside the block the read-only questions about the target branch (which commit it is, whether a change is on it, whether one
+    change is an ancestor of another) are asked of git or jj once and answered from memory after: a landing asks about the same
+    changes for every item and every check. Nothing outlives the block, and a change does not leave the target, so an answer taken
+    at the start of the landing stays true for it."""
+    global _MEMO
+    previous, _MEMO = _MEMO, {}
+    try:
+        yield
+    finally:
+        _MEMO = previous
+
+
+def _remembered[T](key: tuple[object, ...], compute: Callable[[], T]) -> T:
+    if _MEMO is None:
+        return compute()
+    if key not in _MEMO:
+        _MEMO[key] = compute()
+    return cast(T, _MEMO[key])  # the key names the computation that stored it
+
+
+def _jj_target_uncached(root: Path, target: str) -> str:
     """The revset naming the target branch. A bookmark that two sides moved is conflicted and `present(main)` refuses it, so the
     revset then names every side (a change on either side is on the branch); a name nothing carries is exit 3. The remote's own
     branch (`main@REMOTE`) joins it: a forge merge lands there, and a local main that is behind it or sits on a duplicate local
@@ -60,6 +88,10 @@ def _jj_target(root: Path, target: str) -> str:
     if remote:
         return f"({target}@{remote_name})"
     raise QewError(f"target `{target}` does not exist in this repo", 3)
+
+
+def _jj_target(root: Path, target: str) -> str:
+    return _remembered(("target", str(root), target, remote_options.selected()), lambda: _jj_target_uncached(root, target))
 
 
 def _jj_change(change: str) -> str:
@@ -106,6 +138,10 @@ def repository_url(root: Path) -> str:
 
 
 def is_ancestor(root: Path, vcs: str, change: str, target: str) -> bool:
+    return _remembered(("ancestor", str(root), vcs, change, target), lambda: _is_ancestor(root, vcs, change, target))
+
+
+def _is_ancestor(root: Path, vcs: str, change: str, target: str) -> bool:
     """True when `change` is `target` or one of its ancestors; False when it is not or does not resolve."""
     if not valid_change(vcs, change) or target.startswith("-") or not target:
         return False
@@ -134,6 +170,10 @@ class Landing(Enum):
 
 
 def landing(root: Path, vcs: str, change: str, target: str) -> tuple[Landing, str]:
+    return _remembered(("landing", str(root), vcs, change, target), lambda: _landing(root, vcs, change, target))
+
+
+def _landing(root: Path, vcs: str, change: str, target: str) -> tuple[Landing, str]:
     """Where `change` stands against `target`, with the full commit id when it resolves.
 
     A missing target branch is an environment failure (exit 3), never a statement about the change.
@@ -167,11 +207,15 @@ def landing_many(root: Path, vcs: str, changes: list[str], target: str) -> dict[
     wanted = list(dict.fromkeys(changes))
     if not valid_branch(target) or not all(valid_change(vcs, c) for c in wanted):
         raise QewError(f"refusing to query the VCS with an unusable change or target `{target}`", 2)
-    if len(wanted) <= 2:
+    known = {change: cast(tuple[Landing, str], _MEMO[("landing", str(root), vcs, change, target)]) for change in wanted if _MEMO is not None and ("landing", str(root), vcs, change, target) in _MEMO}
+    missing = [change for change in wanted if change not in known]
+    if len(missing) <= 2:
         return {change: landing(root, vcs, change, target) for change in wanted}
-    if vcs == "git":
-        return _landing_many_git(root, wanted, target)
-    return _landing_many_jj(root, wanted, target)
+    found = _landing_many_git(root, missing, target) if vcs == "git" else _landing_many_jj(root, missing, target)
+    if _MEMO is not None:
+        for change, answer in found.items():
+            _MEMO[("landing", str(root), vcs, change, target)] = answer
+    return {change: known[change] if change in known else found[change] for change in wanted}
 
 
 def _landing_many_git(root: Path, wanted: list[str], target: str) -> dict[str, tuple[Landing, str]]:

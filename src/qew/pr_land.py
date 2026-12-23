@@ -69,6 +69,23 @@ def _own(config: Config, member: Member, merge_sha: str) -> list[str]:
     return [change for change in changes if stands[change][0] == code_vcs.Landing.LANDED]
 
 
+def prefetch(config: Config, members: list[Member]) -> None:
+    """Ask the code repository once about every change the landing will ask about (each head and each change cited by the evidence of an
+    item the members close), so the checks inside the write lock answer from `code_vcs.remembering` and make no VCS call of their own.
+    A failure here changes nothing: the checks then ask as before."""
+    snapshot = ledger_for(config).snapshot()
+    changes = {member.head_sha for member in members}
+    for member in members:
+        for item_id in member.declaration.items("closes"):
+            if item_id in snapshot.items:
+                changes.update(change for event in snapshot.folds[item_id].evidence for change in event.get("change_ids"))
+    vcs = code_vcs.detect(config.root)
+    try:
+        code_vcs.landing_many(config.root, vcs, sorted(change for change in changes if code_vcs.valid_change(vcs, change)), config.target)
+    except QewError:
+        return
+
+
 def _note(snapshot: Snapshot, member: Member, item_id: str, role: str, merge_sha: str) -> bool:
     marker = f"pull request #{member.record.number} merged"
     if any(e.type == "commented" and marker in str(e.get("text", "")) for e in snapshot.events.get(item_id, [])):

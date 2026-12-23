@@ -217,8 +217,10 @@ def _land_offline(config: Config, number: int, target: str | None, integrator: b
     if where != code_vcs.Landing.LANDED:
         raise QewError(f"pr #{number}: head {sha[:12]} is not an ancestor of {config.target} in this checkout, so it is not merged here (fetch, then run this again)", 2)
     member = pr_land.Member(record, sha, declaration)
-    own = {number: pr_land._own(config, member, "")}
-    report = pr_land.land(config, [member], "", own, reason if integrator else None)
+    with code_vcs.remembering():
+        pr_land.prefetch(config, [member])
+        own = {number: pr_land._own(config, member, "")}
+        report = pr_land.land(config, [member], "", own, reason if integrator else None)
     pr_record.update_mirror(ledger, record, state="merged")
     result = Landing()
     result.lines += report.lines or ["nothing to land"]
@@ -254,8 +256,10 @@ def _land_declared(config: Config, loaded: Loaded, head_sha: str, merge_sha: str
                        f"`qew pr link {number} --closes ITEM...` (or `--no-item REASON`), or migrate a pre-schema-9 record with `qew pr migrate {number}`", 2)
     code_vcs.refresh(config.root)
     member = pr_land.Member(loaded.record, head_sha, declaration)
-    own = {number: pr_land._own(config, member, merge_sha)}
-    report = pr_land.land(config, [member], merge_sha, own, reason if integrator else None)
+    with code_vcs.remembering():
+        pr_land.prefetch(config, [member])
+        own = {number: pr_land._own(config, member, merge_sha)}
+        report = pr_land.land(config, [member], merge_sha, own, reason if integrator else None)
     result.lines += report.lines
     result.landed += [item_id for _, item_id, _ in report.completed]
     result.clean += report.clean

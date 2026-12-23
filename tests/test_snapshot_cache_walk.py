@@ -80,26 +80,28 @@ class SnapshotCacheWalk(unittest.TestCase):
         self.assertIn("One renamed", self.out("list"))
 
     def test_an_edit_made_outside_qew_is_seen_even_in_the_same_second(self) -> None:
-        """Prevents a stale title after a hand edit, a git merge or another tool: in place or not, new files or removed ones."""
+        """Prevents a stale title after a hand edit, a git merge or another tool: in place or not, new files or removed ones. An edit nobody
+        committed is seen through the stat scheme (`QEW_INDEX_STATS=1`; the commit-keyed cache trusts the commit until one is made)."""
+        stats = {"QEW_INDEX_STATS": "1"}
         item = self.make("Old title")
         other = self.make("Other")
-        self.out("list")
+        self.out("list", env=stats)
         path = self.world.home("items", item) / "item.md"
         text = path.read_text()
         with open(path, "r+") as handle:  # in place, same length, no rename
             handle.write(text.replace("Old title", "New title"))
-        self.assertIn("New title", self.out("list"))
+        self.assertIn("New title", self.out("list", env=stats))
         event = next((self.world.home("events", other)).glob("*.json"))
         later = event.with_name("9999999999z.json")
         later.write_text(json.dumps({"type": "commented", "at": "2026-10-11T00:00:00Z", "actor": "hand", "text": "typed by hand"}))
-        self.assertIn("typed by hand", self.out("show", other))
+        self.assertIn("typed by hand", self.out("show", other, env=stats))
         later.unlink()
-        self.assertNotIn("typed by hand", self.out("show", other))
+        self.assertNotIn("typed by hand", self.out("show", other, env=stats))
         for kind in ("items", "events"):
             for entry in (self.world.ledger / kind / other).iterdir():
                 entry.unlink()
             (self.world.ledger / kind / other).rmdir()
-        self.assertNotIn("Other", self.out("list"))
+        self.assertNotIn("Other", self.out("list", env=stats))
 
     def test_a_broken_or_foreign_cache_is_rebuilt_not_trusted(self) -> None:
         """Prevents a damaged cache failing a command: garbage, another format version and a missing file all rebuild silently."""
