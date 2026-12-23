@@ -40,6 +40,15 @@ def _git_head(git: Path) -> str:
     return ""
 
 
+def tip_time_ns(ledger: Path, commit: str) -> int:
+    """When `commit` was made, in nanoseconds; 0 when git cannot say."""
+    found = _run(["git", "-C", str(ledger), "show", "-s", "--format=%ct", commit])
+    try:
+        return int(found.strip()) * 1_000_000_000 if found is not None else 0
+    except ValueError:
+        return 0
+
+
 def changed(ledger: Path, old: str, new: str) -> list[str] | None:
     """The ledger-relative paths of items and events that differ between two commits; None when git cannot say (an unknown commit)."""
     found = _run(["git", "-C", str(ledger), "diff-tree", "-r", "--name-only", "--no-renames", "-z", old, new, "--", "items", "events"])

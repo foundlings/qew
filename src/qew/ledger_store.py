@@ -456,7 +456,7 @@ class Ledger:
 
     def _commits(self, aliases: ledger_aliases.Aliases) -> ledger_index.Commits:
         return ledger_index.Commits(lambda: ledger_head.tip(self.path), lambda old, new: ledger_head.changed(self.path, old, new), aliases.canonical,
-                                    lambda: not filelock.is_held(self.path / ".qew" / "lock"))
+                                    lambda: not filelock.is_held(self.path / ".qew" / "lock"), lambda commit: ledger_head.tip_time_ns(self.path, commit))
 
     def _read_item(self, item_id: str, aliases: ledger_aliases.Aliases) -> tuple[Item, list[Event], Folded]:
         """One item as the full snapshot builds it: its file, its events (and those under an old id), its needs after edge events, its fold."""

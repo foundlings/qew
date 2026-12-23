@@ -162,6 +162,7 @@ class Commits:
     changed: Callable[[str, str], list[str] | None]
     canonical: Callable[[str], str]  # an old id to the id that carries it now
     quiet: Callable[[], bool]  # no writer holds the ledger: what is on disk is a committed state
+    tip_ns: Callable[[str], int]  # when a commit was made
 
 
 def _touched(paths: list[str], known: set[str], canonical: Callable[[str], str]) -> set[str]:
@@ -204,12 +205,14 @@ def current(store: Path | None, ids: list[str], item_file: Callable[[str], Path]
             else:
                 nodes[item_id] = kept
     else:
+        quiet = commits is None or commits.quiet()
+        since = 0 if quiet or commits is None or not head else commits.tip_ns(head) - RACY_NS  # files this new may be a write not yet committed
         for item_id in ids:
             item_signature, item_time = _signature(item_file(item_id), False)
             homes = [_signature(home, True) for home in events_dirs(item_id)]
             events_signature = "|".join(signature for signature, _ in homes)
             newest = max([item_time, *(moment for _, moment in homes)])
-            signed[item_id] = (item_signature, events_signature, newest > now - RACY_NS)
+            signed[item_id] = (item_signature, events_signature, newest > now - RACY_NS or (since > 0 and newest >= since))
             kept = _usable(stored.get(item_id), item_signature, events_signature)
             if kept is None:
                 stale.append(item_id)
@@ -238,7 +241,7 @@ def current(store: Path | None, ids: list[str], item_file: Callable[[str], Path]
             trusted = head
         else:
             records = {item_id: _record(*signed[item_id], nodes[item_id]) for item_id in ids}
-            trusted = head if quiet else ""
+            trusted = head
         if trusted == "" and stored_head:
             pass  # never replace a known commit with nothing: the next reader can still diff from it
         elif head != stored_head or records != stored:
