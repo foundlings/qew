@@ -180,14 +180,17 @@ def mirror_changes(ledger: Ledger, key: str, changes: dict[str, object]) -> None
     _append(ledger, key, "mirror", changes=changes)
 
 
-def hostless(ledger: Ledger) -> list[tuple[str, dict[str, object]]]:
-    """(key, mirror-like record) of every pull request recorded under `prs/` with its own identity, i.e. opened with no item."""
+def hostless(ledger: Ledger, number: int | None = None) -> list[tuple[str, dict[str, object]]]:
+    """(key, mirror-like record) of every pull request recorded under `prs/` with its own identity, i.e. opened with no item;
+    with `number`, only the directories named `<target>-pr-<number>` are read."""
     root = ledger.path / "prs"
     found: list[tuple[str, dict[str, object]]] = []
     if not root.is_dir():
         return found
     for shard in sorted(root.iterdir()):
         for directory in sorted(shard.iterdir()) if shard.is_dir() else []:
+            if number is not None and not directory.name.endswith(f"-pr-{number}"):
+                continue
             record: dict[str, object] | None = None
             for _, event in _events(ledger, directory.name):
                 body = event.get("record") if event["type"] == "declared" else event.get("changes") if event["type"] == "mirror" else None

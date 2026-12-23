@@ -61,6 +61,17 @@ def entries(ledger: Ledger) -> list[tuple[str, MirrorRecord]]:
     return found
 
 
+def entries_of(ledger: Ledger, number: int) -> list[tuple[str, MirrorRecord]]:
+    """The recorded pull requests that may be #`number` (host item, mirror record): only the hosts whose `-pr-` file names carry the
+    number are loaded, not every pull request's."""
+    found: list[tuple[str, MirrorRecord]] = []
+    for host in sorted(pr_hosts.hosts_of(ledger, number)):
+        found.extend((host, record) for record in ledger.load_mirrors(host) if record.get("kind") == "pr" and record.get("number") == number)
+    if ledger.schema >= pr_links.LINKS_SCHEMA:
+        found.extend(("", cast(MirrorRecord, record)) for _, record in pr_links.hostless(ledger, number))
+    return found
+
+
 def mirror_of(ledger: Ledger, record: PrRecord) -> MirrorRecord | None:
     """The mirror record behind `record`, from the index."""
     return next((m for host, m in entries(ledger) if host == record.host and m["_target"] == record.mirror_file), None)
@@ -68,7 +79,7 @@ def mirror_of(ledger: Ledger, record: PrRecord) -> MirrorRecord | None:
 
 def find(ledger: Ledger, number: int, target: str | None) -> PrRecord:
     candidates: list[tuple[PrRecord, MirrorRecord]] = []
-    for item_id, record in entries(ledger):
+    for item_id, record in entries_of(ledger, number):
         if record.get("number") != number:
             continue
         if target and target not in record["_target"]:
