@@ -8,6 +8,7 @@ from collections.abc import Callable, Iterable, Mapping
 from qew import label_style, ledger_author, ledger_graph, rollup
 from qew.mirror_types import Seen
 from qew.errors import QewError
+from qew.ledger_index import Node
 from qew.forge import COLUMNS, CloseReason, MANAGED_FILTER, MARKER_PREFIX, PRIORITY_OPTIONS, IssueSpec, RemoteIssue, marker_for
 from qew.assignees import assignees_after
 from qew.attachments import Attachment
@@ -55,6 +56,10 @@ def selected(snapshot: Snapshot, expression: str) -> list[str]:
     """Item ids matching every space-separated `label:`, `kind:`, `state:` or `priority:` term."""
     terms = _select_terms(expression)
     return [item_id for item_id in snapshot.items if _matches(snapshot, item_id, terms)]
+
+
+def selected_nodes(nodes: Mapping[str, Node], expression: str) -> list[str]:
+    return []
 
 
 def topological(snapshot: Snapshot, ids: list[str]) -> list[str]:
