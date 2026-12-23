@@ -2,7 +2,7 @@
 
 import os
 
-__version__ = "7.2.24"
+__version__ = "7.2.25"
 
 if os.environ.get("QEW_FILE_MAP"):  # a development aid for scripts/gate.py --changed: record which of these files a process ran
     from qew import filemap
