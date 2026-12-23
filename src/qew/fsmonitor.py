@@ -71,6 +71,10 @@ def enable(ledger: Path) -> None:
             raise QewError(f"could not enable watchman in {ledger}: {done.stderr.strip()[:200]}", 4)
 
 
+def ignore_cache(ledger: Path) -> bool:
+    return False
+
+
 def _watchman(*arguments: str) -> dict[str, object]:
     try:
         done = subprocess.run(["watchman", *arguments], capture_output=True, text=True, timeout=WATCHMAN_WAIT_S, check=False)
