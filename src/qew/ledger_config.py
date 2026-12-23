@@ -59,6 +59,9 @@ class Replication:
     sync_limit: int = 300  # pending writes an unscoped `qew sync` makes before it asks for --all or a scope (0: no limit)
     forge_failure_limit: int = 5  # consecutive items failing on a 5xx or a lost connection before a sync stops the target
     branch: str = "main"
+    deferred_push: bool = False  # a comment, evidence or link returns after its local commit; one upload carries everything within push_within_s
+    push_within_s: float = 30.0  # the longest a deferred write waits for its upload (writes in this window are uploaded together)
+    push_warn_s: float = 300.0  # a deferred write still not uploaded after this long is named by every command
 
     @property
     def offline(self) -> bool:
@@ -68,6 +71,7 @@ class Replication:
 _REPLICATION_KEYS: dict[str, type | tuple[type, ...]] = {
     "auto_commit": bool, "auto_push": bool, "auto_forge_sync": bool, "background_sync": bool,
     "timeout_s": (int, float), "lock_wait_s": (int, float), "op_log_keep_days": (int, float), "op_log_max_hold_s": (int, float), "slow_commit_s": (int, float), "fetch_interval_s": (int, float), "sync_retry_s": (int, float), "sync_budget_s": (int, float), "forge_concurrency": int, "forge_failure_limit": int, "sync_limit": int, "divergences": str, "branch": str,
+    "deferred_push": bool, "push_within_s": (int, float), "push_warn_s": (int, float),
 }
 
 
