@@ -89,7 +89,7 @@ shape prime: additional_context context_bytes schema_version
   (an epic), `needs_decision` (a draft), `completed`, `closed`; then priority, then id. A filter that
   matches nothing prints nothing and exits 0; `--limit` cuts with a stderr warning. `--bodies` also prints the
   body of each non-draft item (JSON `body`): the explicit inspection; no other list prints bodies.
-  A claimed row carries `stale` and a text marker when its recorded pull request merged; `qew check` notes
+  A claimed row carries `stale` and a text marker when a merged pull request closes it. Merge hints and progress also use only `closes` links (frozen coverage before schema 9). `qew check` notes
   `claimed but its pull request merged: IDS (fix: qew land N)`.
   `qew list --kind epic` rows carry `children_open`, `children_done`, `completable` (claimed, ungated, all needs completed,
   at least one child, none open) and, only when completable and the title was not rewritten, `-> qew complete ID`;

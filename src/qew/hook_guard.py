@@ -498,20 +498,30 @@ def _push_revset(arguments: list[str]) -> str | None:
 
 def qew_pr_merges(command: str) -> list[int]:
     """Pull request numbers named by `qew pr merge N [N...]` simple commands (positive integers only)."""
-    numbers: list[int] = []
+    return [number for number, _ in merge_targets(command)]
+
+
+def merge_targets(command: str) -> list[tuple[int, str | None]]:
+    """Keep the target scoped to its own simple command, even after a batch of numbers."""
+    requests: list[tuple[int, str | None]] = []
     for words in _simple_commands(command, 0):
         if _basename(words[0]) != "qew" or words[1:3] != ["pr", "merge"]:
             continue
-        arguments = words[3:]
-        position = 0
-        while position < len(arguments):
-            argument = arguments[position]
-            if argument in ("--target", "--reason"):
-                position += 2
-                continue
-            if not argument.startswith("-"):
+        arguments = iter(words[3:])
+        numbers: list[int] = []
+        target = None
+        for argument in arguments:
+            if argument == "--target":
+                target = next(arguments, "")
+            elif argument.startswith("--target="):
+                target = argument.partition("=")[2]
+            elif argument in ("--reason", "--expect-head", "--remote", "--ledger-remote"):
+                next(arguments, None)
+            elif not argument.startswith("-"):
                 if not (argument.isascii() and argument.isdigit() and int(argument) > 0):
                     break
                 numbers.append(int(argument))
-            position += 1
-    return numbers
+        else:
+            if target != "":
+                requests.extend((number, target) for number in numbers)
+    return requests

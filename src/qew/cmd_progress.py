@@ -143,9 +143,7 @@ def build(snapshot: Snapshot, kids: dict[str, list[str]], item_id: str, path: fr
 def claimed_stage(snapshot: Snapshot, item_id: str) -> int:
     """How far a claimed leaf has come: 0 claimed, 25 draft pull request, 50 evidence recorded, 75 pull request ready, 90 merged."""
     stage = 50 if snapshot.folds[item_id].evidence else 0
-    for record in snapshot.ledger.load_mirrors(item_id):
-        if record.get("kind") != "pr":
-            continue
+    for record in snapshot.closing_requests.get(item_id, ()):
         if record.get("state") == "merged":
             stage = max(stage, 90)
         elif record.get("state") == "open":
