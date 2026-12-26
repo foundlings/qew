@@ -9,7 +9,7 @@ never completes anything; a merged pull request's unfinished closes items are fl
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
-from qew import forge_http, forge_registry, ledger_config, pr_checklist, pr_links, pr_record
+from qew import forge_http, forge_registry, ledger_config, ledger_graph, pr_checklist, pr_links, pr_record
 from qew.cmd_items import ledger_for
 from qew.errors import QewError
 from qew.forge import Forge, ForgeError
@@ -47,7 +47,7 @@ def _body(config: Config, ledger: Ledger, mirror: MirrorRecord, number: int, bui
         return None
 
 
-def _row(snapshot: Snapshot, host: str, mirror: MirrorRecord, read: tuple[str, str] | None) -> Row:
+def _row(snapshot: Snapshot, kids: dict[str, list[str]], host: str, mirror: MirrorRecord, read: tuple[str, str] | None) -> Row:
     number = int(mirror["number"])
     body = read[0] if read is not None else None
     state = read[1] if read is not None else str(mirror.get("state", "open"))
@@ -76,7 +76,7 @@ def _row(snapshot: Snapshot, host: str, mirror: MirrorRecord, read: tuple[str, s
     for item_id in sorted(closing):
         if snapshot.folds[item_id].state in CLOSED_STATES:
             continue
-        below = [d for d in _descendants(snapshot, item_id) if snapshot.folds[d].state not in CLOSED_STATES and d not in closing]
+        below = [d for d in _descendants(kids, item_id) if snapshot.folds[d].state not in CLOSED_STATES and d not in closing]
         if below:
             roles[item_id] = ("remains", f"parent-with-open-children: {' '.join(below[:6])}")
             row.flags.append(f"{item_id} stays open: parent-with-open-children {' '.join(below[:6])}")
@@ -105,6 +105,7 @@ def plan(config: Config, numbers: list[int], build: Build | None = None, offline
               and not (ledger.schema >= pr_links.LINKS_SCHEMA and pr_links.load(ledger, m["_target"]).declared)]
     use = build or forge_registry.build
     result = Plan([])
+    kids = ledger_graph.children(snapshot)
     for host, mirror in wanted:
         read: tuple[str, str] | None = None
         if mirror.get("state", "open") == "open" and not offline and not result.stopped:
@@ -115,7 +116,7 @@ def plan(config: Config, numbers: list[int], build: Build | None = None, offline
             else:
                 result.reads += 1
                 read = _body(config, ledger, mirror, int(mirror["number"]), use)
-        result.rows.append(_row(snapshot, host, mirror, read))
+        result.rows.append(_row(snapshot, kids, host, mirror, read))
     result.rows.sort(key=lambda row: (not row.flags, row.number))
     return result
 
