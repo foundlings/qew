@@ -6,7 +6,7 @@ Ownership containers are not extra work. Shared prerequisites count once; interm
 import argparse
 from dataclasses import dataclass
 
-from qew import graph_scope, graph_view, board, ledger_config, ledger_graph, readfmt, untrusted_text
+from qew import graph_scope, graph_view, board, plan_claim, plan_resume, ledger_config, ledger_graph, readfmt, untrusted_text
 from qew.cmd_read import snapshot_for
 from qew.jsontypes import JsonObject
 from qew.ledger_item import Kind
@@ -27,6 +27,7 @@ class Node:
     counts: dict[str, int]
     children: list[Node]
     stage: int | None = None  # a claimed leaf's progress; the totals still count it as not done
+    scope: plan_resume.Scope | None = None
 
     @property
     def units(self) -> int:
@@ -107,6 +108,8 @@ def build_selected(snapshot: Snapshot, view: graph_scope.Selection, root: str) -
     ids = graph_scope.reachable(view, root)
     containers = {target for source, relation, target in view.edges if relation == "parent" and source in ids and target in ids}
     containers |= {item_id for item_id in ids if item_id in snapshot.items and snapshot.items[item_id].kind == Kind.EPIC}
+    scopes = {i: plan_resume.scope(plan_claim.agreement(snapshot, i)) for i in ids if i in snapshot.items}
+    containers.update(i for i, scope in scopes.items() if scope == "goal")
     states = {item_id: ledger_graph.work_state(snapshot, item_id) if item_id in snapshot.items else "missing" for item_id in ids}
     memo: dict[str, Node] = {}
     for item_id in view.nodes:
@@ -121,7 +124,7 @@ def build_selected(snapshot: Snapshot, view: graph_scope.Selection, root: str) -
         item = snapshot.items[item_id]
         state = states[item_id]
         stage = claimed_stage(snapshot, item_id) if state == "claimed" and not view.steps.get(item_id) else None
-        memo[item_id] = Node(item_id, untrusted_text.show(item.title).text, item.title, item.kind.value, state, counts, [], stage)
+        memo[item_id] = Node(item_id, untrusted_text.show(item.title).text, item.title, item.kind.value, state, counts, [], stage, scopes[item_id])
     # Wire identity edges only after every node exists; no synthetic parent is assigned to a shared node.
     for item_id, node in memo.items():
         node.children = [memo[child] for child in dict.fromkeys(child for _, child in view.steps.get(item_id, ()))]
@@ -135,9 +138,10 @@ def build(snapshot: Snapshot, kids: dict[str, list[str]], item_id: str, path: fr
     state = ledger_graph.work_state(snapshot, item_id)
     stage = claimed_stage(snapshot, item_id) if state == "claimed" and not children else None
     counts = {name: sum(c.counts[name] for c in children) for name in COUNTED}
-    if not children:
+    scope = plan_resume.scope(plan_claim.agreement(snapshot, item_id))
+    if not children and scope != "goal":
         counts[state] += 1
-    return Node(item_id, untrusted_text.show(item.title).text, item.title, item.kind.value, state, counts, children, stage)
+    return Node(item_id, untrusted_text.show(item.title).text, item.title, item.kind.value, state, counts, children, stage, scope)
 
 
 def claimed_stage(snapshot: Snapshot, item_id: str) -> int:
@@ -170,6 +174,7 @@ def document(node: Node, depth: int | None, epics_only: bool, level: int, open_o
         "id": node.id, "kind": node.kind, "title": None if untrusted_text.findings(node.raw_title) else node.raw_title, "work_state": node.work_state,
         "counts": node.counts, ("units" if view else "leaves"): node.units, "done": node.done, "total": node.total, "percent": node.percent,
         "stage_percent": node.stage,
+        **({"scope": node.scope} if node.scope else {}),
         "children": [document(child, depth, epics_only, level + 1, open_only, seen, view, via_text(view, node.id, child.id)) for child in shown(node, depth, epics_only, level, open_only)],
     }
 
@@ -196,6 +201,8 @@ def lines(node: Node, depth: int | None, epics_only: bool, level: int, open_only
             rows.append(f"{pad}{identity}  ↩ reference")
             continue
         seen.add(current.id)
+        if current.scope:
+            identity += f" [{current.scope}]"
         if not current.children:
             rows.append(f"{pad}{identity}  {current.title}  {current.work_state}")
         else:
@@ -273,6 +280,8 @@ def tree_lines(node: Node, depth: int | None, epics_only: bool, open_only: bool,
             rows.append(f"{' ' * slot}  {pad}{guide}{identity}  ↩ reference")
             continue
         seen.add(current.id)
+        if current.scope:
+            identity += f" [{current.scope}]"
         head = f"{numbers(current, slot, width >= LABELS_FROM)}  {pad}{guide}{identity}"
         room = width - len(head) - 2
         title = "" if room < 2 else "  " + (current.title if len(current.title) <= room else current.title[: room - 1] + "…")

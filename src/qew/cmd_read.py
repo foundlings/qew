@@ -254,6 +254,7 @@ def _epic_facts(snapshot: Snapshot, item_id: str, kids: list[str]) -> JsonObject
     progress = read_view.epic_progress(snapshot, item_id)
     ready = [k for k in ledger_graph.ready(snapshot) if snapshot.items[k].parent == item_id]
     facts: JsonObject = {
+        **progress,
         "children_drafts": sum(1 for k in kids if snapshot.folds[k].state in (None, State.DRAFT)),
         "complete_command": f"qew complete {item_id}" if progress["completable"] else None,
     }
@@ -264,10 +265,14 @@ def _epic_facts(snapshot: Snapshot, item_id: str, kids: list[str]) -> JsonObject
     return facts
 
 
-def _progress_text(snapshot: Snapshot, item_id: str, kids: list[str], facts: JsonObject, draft: bool) -> str:
+def _progress_text(snapshot: Snapshot, kids: list[str], facts: JsonObject, draft: bool) -> str:
     """`C/T completed[, D drafts]` over the children that are not closed, plus `(draft epic)`."""
-    states = [snapshot.folds[k].state for k in kids]
-    text = f"{states.count(State.COMPLETED)}/{len([s for s in states if s != State.CLOSED])} completed"
+    if "children_closed" in facts:
+        done = facts["children_done"]
+        text = f"{done}/{done + facts['children_open']} completed, {facts['children_closed']} closed, {facts['children_goals']} goals"
+    else:
+        states = [snapshot.folds[k].state for k in kids]
+        text = f"{states.count(State.COMPLETED)}/{len(kids) - states.count(State.CLOSED)} completed"
     if facts["children_drafts"]:
         text += f", {facts['children_drafts']} drafts"
     return text + (" (draft epic)" if draft else "")
@@ -309,7 +314,7 @@ def show(config: Config, snapshot: Snapshot, reference: str, as_json: bool) -> N
     comments = text_findings.comments_of(snapshot, item_id)
     findings = text_findings.item_findings(snapshot, item_id)
     epic = _epic_facts(snapshot, item_id, kids) if item.kind == Kind.EPIC else {}
-    data = read_view.row_data(snapshot, item_id, progress=True)
+    data = read_view.row_data(snapshot, item_id)
     data["author"] = ledger_author.author(snapshot, item_id) or "unknown"
     if tool := ledger_author.via(snapshot, item_id):
         data["via"] = tool
@@ -339,6 +344,13 @@ def show(config: Config, snapshot: Snapshot, reference: str, as_json: bool) -> N
             data[key] = value
     extra, lines = show_lifecycle.extras(snapshot, item_id)
     data.update(extra)
+    if snapshot.ledger.schema >= ledger_config.ACCEPTANCE_SCHEMA:
+        from qew import plan_claim, plan_resume
+
+        if acceptance := plan_resume.detail(snapshot, item_id, plan_claim.agreement(snapshot, item_id)):
+            data["acceptance"] = acceptance
+            if not as_json:
+                lines.extend(plan_resume.lines(acceptance))
     if item.parent:
         data["parent"] = read_view.related(snapshot, item.parent)
     if as_json:
@@ -367,7 +379,7 @@ def show(config: Config, snapshot: Snapshot, reference: str, as_json: bool) -> N
     for name, values in item.fields:
         print(f"field {name}: {', '.join(untrusted_text.show(v).text for v in values)}")
     if epic:
-        print(f"progress: {_progress_text(snapshot, item_id, kids, epic, draft)}")
+        print(f"progress: {_progress_text(snapshot, kids, epic, draft)}")
         if "next" in epic:
             print(f"next: {epic['next']['id']} p{epic['next']['priority']} {untrusted_text.show(snapshot.items[epic['next']['id']].title).text}")
         if epic["complete_command"]:

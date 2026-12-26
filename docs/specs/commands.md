@@ -35,15 +35,15 @@ for a comment) where the source repeats; the kinds are `zero_width`, `bidi_contr
 and `control`.
 Shapes (`required | optional`; a test fails when a command emits a key listed nowhere or omits a required one):
 ```
-shape row: id kind labels priority state title | rank direct_dependents transitive_dependents unblocks_now chain_depth body children_done children_open completable needs owner parent pr schema_version section text_findings tracks work_state holders stale
+shape row: id kind labels priority state title | children_closed children_goals rank direct_dependents transitive_dependents unblocks_now chain_depth body children_done children_open completable needs owner parent pr schema_version section text_findings tracks work_state holders stale
 shape envelope: items schema_version total truncated | order roots
 shape blocked_row: blocked_by id kind labels priority state title | chain needs owner parent pr root text_findings tracks holders stale
 shape edge: item schema_version | needs parent
 shape scoped_graph: edges nodes roots schema_version
 shape scoped_node: id kind state title
 shape scoped_edge: relation source target
-shape show: author draft id kind labels priority schema_version state title claim holders | approvals blocked_by blocking body children children_done children_drafts children_open comments complete_command completable evidence mirrors needs next owner parent text_findings stale completion closure closed_duplicates supersedes discovered_from discovered
-shape triage_row: body id kind labels missing priority schema_version state title | needs owner parent text_findings holders stale
+shape show: author draft id kind labels priority schema_version state title claim holders | acceptance children_closed children_goals approvals blocked_by blocking body children children_done children_drafts children_open comments complete_command completable evidence mirrors needs next owner parent text_findings stale completion closure closed_duplicates supersedes discovered_from discovered
+shape triage_row: body id kind labels missing priority schema_version state title | acceptance needs owner parent text_findings holders stale
 shape check: contradictions cycles problems schema_version text_findings valid
 shape inbox_reply: at author excerpt id schema_version section
 shape prime: additional_context context_bytes schema_version
@@ -77,6 +77,11 @@ shape prime: additional_context context_bytes schema_version
   `(draft epic)`), `next` (its highest-priority ready child, text `next: ID pN title`) and
   `complete_command` (null unless the epic is claimed, ungated, with all needs completed and every child completed or closed). `text_findings`
   lists hidden-text findings of the title, body, labels and comments; a title with any is withheld in rows.
+  For structured work, `acceptance` shows scope, revision, terms, amendment, last release, partial PR numbers
+  (`remains`), `pending` PR numbers and reasons, observation history, outstanding and failed check numbers, and the next action. Coverage uses
+  the latest attempts since reopening on this revision and one active evidence citation and commit set, or
+  manual proof. Only completion rechecks the checkout. On schema 10, `children_done` counts completed children,
+  `children_closed` counts dispositions, and `children_goals` counts goals excluded from both and from open totals.
   A `tracks:` or `pr:` link prints `KEY: ID URL...`, the linked item's forge URLs read from its `mirrors/` files (header values
   are ledger ids only; `check` flags a URL, a forge number or an unknown id there).
 - `qew list [--kind K] [--state S] [--work-state W] [--label L]... [--field NAME[=VALUE]]... [--owner NAME] [--author NAME] [--parent ID]
@@ -107,7 +112,8 @@ shape prime: additional_context context_bytes schema_version
   (`A parent P`; dashed in dot and mermaid), sorted by id; labels are escaped for their syntax, a title hiding
   characters is withheld; `--json` and `--format` are exclusive. With roots, default traversal is children plus needs; scope and machine shape are described below. Readiness is derived from files; no network.
 - `qew progress ROOT... [--edges EDGE ...] [--depth N] [--epics-only] [--open-only] [--tree [--color[=always|never]]] [--json]`: by default the whole parent/child tree under each root from one ledger
-  read. A leaf is an item with no children, counted by `work_state`; a node's percent is its completed leaves over its leaves
+  read. Structured rows include `scope`. A goal remains visible but contributes no unit to either traversal.
+  A leaf is an item with no children, counted by `work_state`; a node's percent is its completed leaves over its leaves
   less those closed (a blocked, gated or claimed leaf is not done; no leaves left to do prints `n/a`, JSON `null`). Text: one
   indented line per node, `ID  title  [######----] 62%  (done/total)` for items with children, `ID  title  STATE` for leaves.
   `--epics-only` omits leaves, `--depth N` shows N levels (totals still cover every leaf), `--open-only` omits rows with nothing
@@ -139,13 +145,16 @@ shape prime: additional_context context_bytes schema_version
   ready children, never a draft or blocked child), and `completable` (same test as `list --kind epic`) with `complete_command` `qew complete ID`. A draft epic prints `(draft plan)`. Text
   is `ID state title` then `N/M closed` (`, K drafts` only when K > 0). A non-epic or unknown id is exit 2; a
   dangling need or illegal event order is exit 1 with no rollup. `--json` has `schema_version` 1.
-- `qew check --stale-claims [--hours N] [--json]`: instead of the validation, the claimed items no one is visibly working (the claim identity is shared, so `claimed` proves no worker): no open pull request (a draft counts) covers the item, no commit in the last N hours (default 24) cites it in a `Refs:` trailer (`git log --all`), and neither it nor any descendant has a ledger event in that window. One line per item, longest idle first (`ID kind owner idle H h (last TIME): title`), `--json`: `{stale_claims: [{item, kind, owner, title, last, hours}], hours, schema_version}`. Read-only: no forge. `--hours` without `--stale-claims` is exit 2.
+  On schema 10, counts separate `completed` from `closed` and exclude `goals` from `total`. The completed fraction
+  omits closed work. The epic's `acceptance` and each structured child in `deliveries` summarize scope, revision,
+  check numbers outstanding or failed, evidence reference and next action. Use `show` for the full terms and proof.
+- `qew check --stale-claims [--hours N] [--json]`: instead of the validation, the claimed items no one is visibly working (the claim identity is shared, so `claimed` proves no worker): no open pull request (a draft counts) covers the item, no commit in the last N hours (default 24) cites it in a `Refs:` trailer (`git log --all`), and neither it nor any descendant has a ledger event in that window. One line per item, longest idle first (`ID kind owner idle H h (last TIME): title`), `--json`: `{stale_claims: [{item, kind, owner, title, last, hours}], hours, schema_version}`. Read-only: no forge. `--hours` without `--stale-claims` is exit 2. A failed `git log` leaves activity indeterminate (exit 4, no idle list).
 - `qew check [--json]` (and the check `sync` and `push` make before they act): when the ledger's commit moved while a pass that found problems ran, the pass is repeated (up to 3, and only a pass that took under 60 s) and only the problems found in every pass are reported, so a race with a concurrent writer is not refused as damage; schema, duplicate IDs, cycles, dangling needs, illegal transitions, completed without While another process still holds the write lock, a report whose problems may be that write halfway is looked at again for up to 120 s (10 s when none holds it), so a create that takes 30 s under load is not refused as a broken ledger.
   evidence, malformed mirrors, reserved labels. Graph invariants, each named with its file and counted on a final
   `graph invariants: orphans=N cross_epic=N depth=N closed_needs=N` line when any is non-zero: history of no item (orphans; a mirror of no item is only a note: it never stops a read); a child whose `area:` labels share none with its parent's (cross_epic); open work that needs a closed item (closed_needs; only a note: it never fails the check or a push). A needs chain longer than 30 edges is only
   a warning, reported at its deepest item and counted as depth (exit stays 0). Writes nothing and takes no lock; while another process holds the write lock a report with problems is taken again for up to 10 seconds, so a write in flight is not reported; a directory that belongs to no item is judged when the pass ends, and is not reported when its item file is there by then or when it was written within two minutes while another process holds the write lock (a create between its events and its item file), however long the pass ran;
   exit 1 on any problem. Advisory findings never fail it
-  (text: `advisory: ...` lines): `contradictions` (a claimed epic, a completed item with open needs, an open child
+  (text: `advisory: ...` lines): `contradictions` (a completed item with open needs, an open child
   of a completed epic, a draft marker label `draft` or `qew:draft` on live work, a priority above 9) and
   `text_findings` (hidden or confusable text in titles, bodies, labels and comments). `--json` prints
   `schema_version`, `valid`, `cycles` (each once, rotated to the smallest id, closed on it), `contradictions`,
@@ -171,7 +180,8 @@ shape prime: additional_context context_bytes schema_version
   ready`, `Active`, `Blocked` and `Contradictions` sections of at most 5 lines plus `... N more`, `- none` when
   empty. Only approved, open work; titles are JSON-quoted, whitespace-collapsed and cut at 96 bytes on a UTF-8
   boundary with an ellipsis; a title with hidden-text findings is withheld and named under Contradictions
-  (`ID suspicious title text: zero_width`), as is a claimed epic. Bodies and comments are never read. Over
+  (`ID suspicious title text: zero_width`). A claimed epic is active. Structured deliveries show IDs and a review
+  or resume hint. No bodies, comments, acceptance terms or observation text enter the context. Over
   4096 bytes is a loud refusal (exit 1); an unreadable ledger is exit 1 (the hook stays silent).
   `--json` prints `additional_context` and the exact `context_bytes`.
 - `qew search TERM... [--limit N] [--json]`: offline search of ids, titles and labels of non-draft items; every It answers from the edge index (`.qew/index.json`, kept by ledger commit) and reads only the items it prints, so it neither parses every item nor folds every event.
@@ -183,6 +193,8 @@ shape prime: additional_context context_bytes schema_version
   items missing a planning field, with title and body as they are and the `missing` list (sorted: `body`,
   `label:PREFIX` for each prefix of `[triage] label_groups` in `.qew/config.toml` that no label has, `parent`
   for a task without one). `--search` keeps items whose title or body holds every term (ASCII case folded).
+  Structured items use acceptance in place of body and parent checks. Triage includes goals, exceptions, conflicting
+  revisions and started or released deliveries with any missing results marked. The `acceptance` field matches `show`.
   Rows are NDJSON in `--json`. Triage is the only list-shaped read that prints draft bodies.
 
 - `qew export DIRECTORY`: write every item to a new (or empty) directory as `items/ID/item.md` (the ledger's own file

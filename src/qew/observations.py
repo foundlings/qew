@@ -91,10 +91,15 @@ def record(snapshot: Snapshot, item: str, submission: Submission, evidence: Even
 
 def missing(snapshot: Snapshot, item: str, state: Current, evidence: Event | None, commits: list[str]) -> list[int]:
     """Manual results require an explicit reference. Code results must match the selected evidence exactly."""
+    return outstanding(state, latest(snapshot, item, state), evidence, commits)
+
+
+def outstanding(state: Current, results: dict[int, tuple[Event, Result]], evidence: Event | None, commits: list[str]) -> list[int]:
+    """Use one delivery for all checks, both in the handoff and when deciding completion."""
     if state.terms is None or state.terms["scope"] != "finishable":
         return []
     remaining = set(range(1, len(state.terms["done_when"]) + 1))
-    for index, (event, row) in latest(snapshot, item, state).items():
+    for index, (event, row) in results.items():
         if row["outcome"] != "pass":
             continue
         if evidence is None:

@@ -3,7 +3,7 @@
 import argparse
 import json
 
-from qew import ledger_config, ledger_graph, plan_amend, plan_input, plan_review
+from qew import ledger_config, ledger_graph, plan_resume, plan_claim, untrusted_text, plan_amend, plan_input, plan_review
 from qew.errors import QewError
 from qew.jsontypes import JsonObject
 from qew.ledger_config import Config
@@ -56,12 +56,28 @@ def rollup(snapshot: Snapshot, epic_id: str, kids: list[str], ready: set[str]) -
     for kid in kids:
         _loud(snapshot, kid)
     counts = {"total": len(kids), "draft": 0, "ready": 0, "blocked": 0, "claimed": 0, "closed": 0}
+    pilot = snapshot.ledger.schema >= ledger_config.ACCEPTANCE_SCHEMA
+    additional: JsonObject = {}
+    deliveries: list[plan_resume.Summary] = []
+    if pilot:
+        counts.update(completed=0, goals=0)
+        additional["deliveries"] = deliveries
+        if summary := plan_resume.summary(snapshot, epic_id, plan_claim.agreement(snapshot, epic_id)):
+            additional["acceptance"] = summary
     for kid in kids:
+        if pilot and (summary := plan_resume.summary(snapshot, kid, plan_claim.agreement(snapshot, kid))):
+            deliveries.append(summary)
+            if summary["scope"] == "goal":
+                counts["total"] -= 1
+                counts["goals"] += 1
+                continue
         state = snapshot.folds[kid].state
         if state == State.DRAFT:
             counts["draft"] += 1
         elif state == State.CLAIMED:
             counts["claimed"] += 1
+        elif pilot and state == State.COMPLETED:
+            counts["completed"] += 1
         elif state in (State.COMPLETED, State.CLOSED):
             counts["closed"] += 1
         elif kid in ready:
@@ -76,6 +92,7 @@ def rollup(snapshot: Snapshot, epic_id: str, kids: list[str], ready: set[str]) -
     draft = state == State.DRAFT
     completable = ledger_graph.epic_completion(snapshot, epic_id, kids) == ledger_graph.EpicCompletion.HOLDER
     return {
+        **additional,
         "id": epic_id,
         "title": epic.title,
         "state": state.value,
@@ -89,11 +106,18 @@ def rollup(snapshot: Snapshot, epic_id: str, kids: list[str], ready: set[str]) -
 
 def _text(plan: JsonObject) -> list[str]:
     counts = plan["counts"]
-    head = f"{plan['id']} {plan['state']} {plan['title']}" + (" (draft plan)" if plan["draft"] else "")
+    head = f"{plan['id']} {plan['state']} {untrusted_text.show(plan['title']).text}" + (" (draft plan)" if plan["draft"] else "")
     progress = f"{counts['closed']}/{counts['total']} closed" + (f", {counts['draft']} drafts" if counts["draft"] else "")
+    if "completed" in counts:
+        progress = (f"{counts['completed']}/{counts['total'] - counts['closed']} completed, "
+                    f"{counts['closed']} closed, {counts['goals']} goals, {counts['draft']} drafts")
     lines = [head, progress]
     if plan["next"]:
-        lines.append(f"next: {plan['next']['id']} {plan['next']['title']}")
+        lines.append(f"next: {plan['next']['id']} {untrusted_text.show(plan['next']['title']).text}")
+    summaries = [plan["acceptance"]] if "acceptance" in plan else []
+    for row in [*summaries, *plan.get("deliveries", [])]:
+        checks = f" ({len(row['outstanding'])}/{row['checks']} outstanding)" if row["checks"] else ""
+        lines.append(f"{row['id']} {row['scope']}{checks}: {row['next_action']}")
     if plan["complete_command"]:
         lines.append(f"complete: {plan['complete_command']}")
     return lines

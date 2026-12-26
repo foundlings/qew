@@ -8,10 +8,10 @@ read. The text must fit its byte bound or building it fails loudly.
 from dataclasses import dataclass
 import json
 
-from qew import ledger_graph, ledger_layout, untrusted_text
+from qew import plan_claim, ledger_graph, ledger_layout, untrusted_text
 from qew.errors import QewError
 from qew.ledger_event import State
-from qew.ledger_item import Kind
+from qew.ledger_config import ACCEPTANCE_SCHEMA
 from qew.ledger_repo import ROUTINE_CONFLICT
 from qew.ledger_store import Snapshot
 
@@ -47,17 +47,24 @@ def build(snapshot: Snapshot, profile: Profile, conflicts: int = 0) -> str:
                   if snapshot.folds[i].state in (State.APPROVED, State.CLAIMED) and untrusted_text.findings(item.title)}
     ready = [i for i in ledger_graph.ready(snapshot) if i not in suspicious]
     active = [i for i in ledger_graph.ordered(snapshot, list(snapshot.items))
-              if snapshot.folds[i].state == State.CLAIMED and snapshot.items[i].kind != Kind.EPIC and i not in suspicious]
+              if snapshot.folds[i].state == State.CLAIMED and i not in suspicious]
     blocked = [i for i in ledger_graph.blocked(snapshot) if i not in suspicious]
     drafts = sum(1 for f in snapshot.folds.values() if f.state in (None, State.DRAFT))
     contradictions = [f"{i} suspicious title text: {', '.join(kinds)}" for i, kinds in sorted(suspicious.items())]
-    contradictions += [f"{i} epic is claimed" for i in sorted(snapshot.items)
-                       if snapshot.items[i].kind == Kind.EPIC and snapshot.folds[i].state == State.CLAIMED]
 
     def ready_line(i: str) -> str:
+        if plan_claim.agreement(snapshot, i).heads:
+            return f"{i} p{snapshot.items[i].priority} qew plan review {i}"
         return f"{i} p{snapshot.items[i].priority} {quote(snapshot.items[i].title, profile)}"
 
     def active_line(i: str) -> str:
+        agreement = plan_claim.agreement(snapshot, i)
+        if agreement.heads:
+            from qew import plan_resume
+
+            resume = plan_resume.summary(snapshot, i, agreement)
+            count = f"{len(resume['outstanding'])} outstanding, " if resume and resume["checks"] else ""
+            return f"{i} {count}qew show {i}"
         return f"{i} @{snapshot.folds[i].owner} {quote(snapshot.items[i].title, profile)}"
 
     def blocked_line(i: str) -> str:
@@ -72,6 +79,9 @@ def build(snapshot: Snapshot, profile: Profile, conflicts: int = 0) -> str:
     if layout:
         lines.insert(1, f"Notice: {layout}")
     lines += [f"- {line}" for line in CONVENTIONS]
+    if snapshot.ledger.schema >= ACCEPTANCE_SCHEMA:
+        lines[-1] = ("- Resume with qew show ID. For deliveries use qew start ID --reviewed REV. "
+                     "Record results with qew evidence ID, then qew complete ID. Also: qew draft list.")
     for name, ids, render in (("Next ready", ready, ready_line), ("Active", active, active_line),
                               ("Blocked", blocked, blocked_line), ("Contradictions", contradictions, str)):
         lines.append(f"{name}:")

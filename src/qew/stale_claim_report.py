@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 
 from qew import code_vcs, instants, ledger_graph, pr_record, vcs_refs
+from qew.errors import QewError
 from qew.ledger_config import Config
 from qew.ledger_event import State
 from qew.ledger_store import Snapshot
@@ -30,7 +31,7 @@ def _cited(config: Config, since: datetime) -> set[str]:
     """Ledger ids that commits since `since` cite in a `Refs:` trailer (all refs; a repo with no log yields none)."""
     done = code_vcs.run_git(config.root, "log", "--all", f"--since={since.isoformat()}", "--format=%B%x00")
     if done.returncode != 0:
-        return set()
+        raise QewError(f"indeterminate: git log failed ({done.stderr.strip()}). Cannot judge claim activity.", 4)
     return {item for message in done.stdout.split("\x00") for item in vcs_refs.cited_ids(message)}
 
 

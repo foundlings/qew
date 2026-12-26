@@ -2,20 +2,24 @@
 
 import re
 
-from qew import ledger_fields, ledger_graph, stale_claims, text_findings, untrusted_text
+from qew import ledger_fields, ledger_graph, plan_claim, stale_claims, text_findings, untrusted_text
+from qew.ledger_config import ACCEPTANCE_SCHEMA
 from qew.ledger_event import State
 from qew.ledger_item import Kind
 from qew.ledger_store import Snapshot
 
 
-def epic_progress(snapshot: Snapshot, item_id: str) -> dict[str, object]:
+def epic_progress(snapshot: Snapshot, item_id: str) -> dict[str, int | bool]:
     """Direct children still open and done, and whether `qew complete` can finish the epic now."""
     kids = ledger_graph.children(snapshot).get(item_id, [])
-    done = [k for k in kids if snapshot.folds[k].state in (State.COMPLETED, State.CLOSED)]
-    open_count = len(kids) - len(done)
+    pilot = snapshot.ledger.schema >= ACCEPTANCE_SCHEMA
+    goals = {k for k in kids if (terms := plan_claim.agreement(snapshot, k).terms) and terms["scope"] == "goal"} if pilot else set()
+    states = [snapshot.folds[k].state for k in kids if k not in goals]
+    done, closed = states.count(State.COMPLETED), states.count(State.CLOSED)
     return {
-        "children_open": open_count,
-        "children_done": len(done),
+        "children_open": len(states) - done - closed,
+        "children_done": done if pilot else done + closed,
+        **({"children_closed": closed, "children_goals": len(goals)} if pilot else {}),
         "completable": ledger_graph.epic_completion(snapshot, item_id, kids) == ledger_graph.EpicCompletion.HOLDER,
     }
 
@@ -28,7 +32,8 @@ def text_row(snapshot: Snapshot, item_id: str, progress: bool = False, facts: st
     suffix = "".join(f" @{holder}" for holder in holders)
     merged = stale_claims.merged_pull_requests(snapshot, item_id)
     if merged:
-        suffix += f" [stale: pull request #{merged[0]} merged; qew land {merged[0]}]"
+        action = f"qew show {item_id}" if plan_claim.agreement(snapshot, item_id).heads else f"qew land {merged[0]}"
+        suffix += f" [stale: pull request #{merged[0]} merged; {action}]"
     shown = untrusted_text.show(item.title)
     detail = facts + " " if facts else ""
     line = f"{item_id} {state} p{item.priority} {item.kind.value} {detail}{shown.text}{suffix}"

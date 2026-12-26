@@ -6,10 +6,11 @@ text findings; nothing is rewritten. Triage is the only list-shaped read that pr
 
 import argparse
 
-from qew import ledger_check, ledger_config, ledger_graph, read_filter, read_view, readfmt, text_findings, tomllib_section
+from qew import plan_claim, plan_resume, ledger_check, ledger_config, ledger_graph, read_filter, read_view, readfmt, text_findings, tomllib_section
 from qew.jsontypes import JsonObject
 from qew.ledger_config import CONFIG, Config
 from qew.ledger_event import State
+from qew.plan_history import Current
 from qew.ledger_store import Snapshot, ledger_for
 
 
@@ -25,16 +26,21 @@ def run(arguments: argparse.Namespace) -> bool:
     config = ledger_config.load()
     snapshot = ledger_check.read_snapshot(ledger_for(config))
     groups = label_groups(config)
-    found: list[tuple[str, list[str]]] = []
+    found: list[tuple[str, list[str], Current]] = []
     for item_id in ledger_graph.ordered(snapshot, list(snapshot.items)):
         if snapshot.folds[item_id].state in (State.COMPLETED, State.CLOSED):
             continue
-        missing = missing_fields(snapshot, item_id, groups)
-        if snapshot.folds[item_id].state != State.DRAFT and not missing:
-            continue
         if arguments.search and not matches(snapshot, item_id, arguments.search):
             continue
-        found.append((item_id, missing))
+        agreement = plan_claim.agreement(snapshot, item_id)
+        missing = missing_fields(snapshot, item_id, groups, agreement)
+        if snapshot.folds[item_id].state != State.DRAFT and not missing:
+            if not agreement.terms:
+                continue
+            if (agreement.terms["scope"] == "finishable" and snapshot.folds[item_id].state != State.CLAIMED
+                    and not any(e.type == "released" for e in snapshot.events[item_id])):
+                continue
+        found.append((item_id, missing, agreement))
     emit(snapshot, found, arguments.json)
     return True
 
@@ -45,13 +51,19 @@ def label_groups(config: Config) -> list[str]:
     return list(section.get("label_groups", []))
 
 
-def missing_fields(snapshot: Snapshot, item_id: str, groups: list[str]) -> list[str]:
+def missing_fields(snapshot: Snapshot, item_id: str, groups: list[str], agreement: Current) -> list[str]:
     item = snapshot.items[item_id]
     missing = []
-    if not item.body.strip():
-        missing.append("body")
-    if item.kind.value == "task" and not item.parent:
-        missing.append("parent")
+    if agreement.conflict:
+        missing.append("conflict resolution")
+    elif agreement.terms:
+        if agreement.terms["scope"] == "exception":
+            missing.append("acceptance terms")
+    else:
+        if not item.body.strip():
+            missing.append("body")
+        if item.kind.value == "task" and not item.parent:
+            missing.append("parent")
     for prefix in groups:
         if not any(read_filter.fold(label).startswith(read_filter.fold(prefix)) for label in item.labels):
             missing.append(f"label:{prefix}")
@@ -64,15 +76,19 @@ def matches(snapshot: Snapshot, item_id: str, terms: list[str]) -> bool:
     return all(read_filter.fold(term) in haystack for term in terms)
 
 
-def emit(snapshot: Snapshot, found: list[tuple[str, list[str]]], as_json: bool) -> None:
+def emit(snapshot: Snapshot, found: list[tuple[str, list[str], Current]], as_json: bool) -> None:
     rows: list[JsonObject] = []
-    for item_id, missing in found:
+    for item_id, missing, agreement in found:
         item = snapshot.items[item_id]
         row: JsonObject = read_view.row_data(snapshot, item_id)
         row.pop("text_findings", None)
         row["title"] = item.title
         row["body"] = item.body.rstrip("\n")
         row["missing"] = missing
+        if acceptance := plan_resume.detail(snapshot, item_id, agreement):
+            row["acceptance"] = acceptance
+            if acceptance["outstanding"] and (acceptance["last_release"] or snapshot.folds[item_id].state == State.CLAIMED):
+                row["missing"] = sorted([*missing, "check results"])
         findings = [f for f in (text_findings.sparse("title", item.title), text_findings.sparse("body", item.body)) if f]
         if findings:
             row["text_findings"] = findings
@@ -86,5 +102,8 @@ def emit(snapshot: Snapshot, found: list[tuple[str, list[str]]], as_json: bool) 
         note = text_findings.note(row.get("text_findings", []))
         head = read_view.plain(f"{row['id']} {row['state']} p{row['priority']} {row['kind']} {row['title']}")
         print(" ".join([head, *(f"[{flag}]" for flag in flags), *([note] if note else [])]))
+        if "acceptance" in row:
+            for line in plan_resume.lines(row["acceptance"]):
+                print(f"  {line}")
         for line in read_view.plain(str(row["body"])).split("\n") if row["body"] else []:
             print(f"  {line}")
