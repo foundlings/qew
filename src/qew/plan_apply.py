@@ -72,13 +72,17 @@ def _marker(first_event: JsonObject) -> tuple[str, str, str] | None:
 
 
 def _first_event(directory: Path) -> JsonObject | None:
-    for path in sorted(directory.glob("*.json")):
-        try:
-            value = json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, UnicodeError, ValueError):
-            return None
-        return value if isinstance(value, dict) else None
-    return None
+    try:
+        first = min((path for path in directory.iterdir() if path.suffix == ".json"), default=None)
+    except OSError as error:
+        raise QewError(f"cannot list {directory}: {error}", 1) from None
+    if first is None:
+        return None
+    try:
+        text = first.read_text(encoding="utf-8")
+    except (OSError, UnicodeError) as error:
+        raise QewError(f"cannot read {first}: {error}", 1) from None
+    return parse_event(first.stem, text, str(first)).data
 
 
 def _markers(ledger: Ledger) -> dict[str, tuple[str, str, str]]:
@@ -86,7 +90,7 @@ def _markers(ledger: Ledger) -> dict[str, tuple[str, str, str]]:
     found: dict[str, tuple[str, str, str]] = {}
     if ledger.events_dir.is_dir():
         for directory in ledger.homes_in(ledger.events_dir):
-            first = _first_event(directory) if directory.is_dir() else None
+            first = _first_event(directory)
             marker = _marker(first) if first else None
             if marker:
                 found[directory.name] = marker

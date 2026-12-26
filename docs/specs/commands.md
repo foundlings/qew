@@ -247,7 +247,7 @@ use `--depth 200` or less, or `qew graph ROOT --json` for the flat graph. Totals
   Re-running the same plan file adopts the items an earlier (killed) run already wrote instead of creating them
   again: each created item's first event carries `plan` (sha256 of the bytes), `key` (`ref` or `line-N`) and
   `source` (file name). Two items with one marker are `ambiguous`; an edited file over items of its earlier
-  revision is `plan revision mismatch` (both exit 2, nothing written). `--json` is `{"created": {key: id},
+  revision is `plan revision mismatch` (both exit 2, nothing written). An unreadable first event stops adoption before allocation and names its path (exit 1). `--json` is `{"created": {key: id},
   "adopted": [key]}`.
   `--import` (with `--from-file`) keeps each item's own `events` list, validated as a whole before any write;
   a `completed` event may carry `"provenance": "import"` and `original_ids`, the only way to complete
