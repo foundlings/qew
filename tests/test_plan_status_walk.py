@@ -151,6 +151,33 @@ class PlanStatusWalk(unittest.TestCase):
         self.assertEqual(w.run("plan", "status", task).returncode, 2)
         self.assertEqual(w.run("plan", "status", "nothere").returncode, 2)
 
+    def test_all_open_rollups_do_not_rebuild_the_graph_for_every_epic(self) -> None:
+        """At 50 epics, a per-epic readiness pass checked every item 50 times."""
+        from unittest.mock import patch
+        from qew import cmd_plan, ledger_config, ledger_graph
+
+        w = World(schema="9")
+        self.addCleanup(w.close)
+        entries = [row for i in range(50) for row in
+                   ({"ref": f"p{i}", "kind": "epic", "title": f"Plan {i}"},
+                    {"parent": f"@p{i}", "title": f"Child {i}"})]
+        created = w.run("create", "--from-file", "-", stdin=json.dumps(entries))
+        self.assertEqual(created.returncode, 0, created.stderr)
+        with (patch.object(ledger_graph, "children", wraps=ledger_graph.children) as children,
+              patch.object(ledger_graph, "is_ready", wraps=ledger_graph.is_ready) as eligible):
+            plans = json.loads(cmd_plan.status(ledger_config.load(w.code), None, True))["plans"]
+        self.assertEqual(len(plans), 50)
+        self.assertTrue(all(plan["counts"]["ready"] == 1 and plan["next"] for plan in plans))
+        self.assertLessEqual(eligible.call_count, 100)
+        self.assertEqual(children.call_count, 1)
+
+    def test_local_tie_break_uses_id_even_when_the_global_order_favours_more_dependents(self) -> None:
+        w, epic = self.world, self.plan()
+        first, second = sorted((self.child(epic, "First"), self.child(epic, "Second")))
+        w.create("--title", "Waits", "--needs", second)
+        self.assertEqual(self.status(epic)["plans"][0]["next"]["id"], first)
+        self.assertEqual(json.loads(w.run("show", epic, "--json").stdout)["next"]["id"], second)
+
 
 if __name__ == "__main__":
     unittest.main()
