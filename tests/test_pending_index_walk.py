@@ -11,7 +11,7 @@ from unittest import mock
 
 from tests.fake_forgejo import TOKEN, FakeForgejo
 from tests.ledger_harness import QUOTE, World  # first: it puts src/ on the path
-from qew import cmd_items, cmd_sync, ledger_check, ledger_config, ledger_store, sync_plan
+from qew import cmd_sync, ledger_check, ledger_config, ledger_store, sync_plan
 from qew.ledger_store import Ledger
 
 
@@ -33,7 +33,7 @@ class PendingIndexWalk(unittest.TestCase):
     def rows(self) -> dict[str, list[tuple[str, str]]]:
         with mock.patch.dict(os.environ, {"QEW_ACTOR": "tester", "QEW_NO_FETCH": "1", "FORGEJO_TOKEN": TOKEN}):
             config = ledger_config.load(self.world.code)
-            ledger = cmd_items.ledger_for(config)
+            ledger = ledger_store.ledger_for(config)
             return cmd_sync.pending_by_target(ledger, cmd_sync.mirrors_with_boards(ledger, config))
 
     def test_pending_rows_are_the_full_snapshots_and_no_full_snapshot_is_built(self) -> None:
@@ -69,7 +69,7 @@ class PendingIndexWalk(unittest.TestCase):
         self.assertEqual(self.world.run("start", self.ids[0]).returncode, 0)
         self.assertEqual(self.world.run("set", self.ids[2], "--add-label", "area:stock").returncode, 0)
         with mock.patch.dict(os.environ, {"QEW_ACTOR": "tester", "QEW_NO_FETCH": "1"}):
-            ledger = cmd_items.ledger_for(ledger_config.load(self.world.code))
+            ledger = ledger_store.ledger_for(ledger_config.load(self.world.code))
             snapshot = ledger.snapshot()
             edges = snapshot.edges()
             assert edges is not None

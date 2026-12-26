@@ -7,10 +7,10 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from qew import cmd_items, code_text, comment_batch, comments, ledger_config
+from qew import code_text, comment_batch, comments, ledger_config
 from qew.errors import QewError
 from qew.ledger_event import MAX_COMMENT_BYTES
-from qew.ledger_store import Ledger, actor
+from qew.ledger_store import Ledger, actor, ledger_for
 
 
 def register(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
@@ -30,7 +30,7 @@ def register(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> N
 def run(arguments: argparse.Namespace) -> bool:
     if arguments.command != "comment":
         return False
-    ledger = cmd_items.ledger_for(ledger_config.load())
+    ledger = ledger_for(ledger_config.load())
     if arguments.manifest:
         if arguments.item or arguments.body or arguments.body_file or arguments.edit or arguments.delete or arguments.reply_to or arguments.key:
             raise QewError("--manifest replaces ITEM and the comment options: give the manifest alone", 2)

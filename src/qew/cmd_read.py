@@ -4,7 +4,7 @@ import argparse
 import sys
 from typing import cast
 
-from qew import ready_rank, graph_scope, graph_view, instants, ledger_fields, show_history, text_findings, blocked_chains, ledger_author, graph_render, show_lifecycle, untrusted_text, cmd_items, read_filter, ledger_check, ledger_config, ledger_graph, read_view, readfmt
+from qew import ready_rank, graph_scope, graph_view, instants, ledger_fields, show_history, text_findings, blocked_chains, ledger_author, graph_render, show_lifecycle, untrusted_text, read_filter, ledger_check, ledger_config, ledger_graph, read_view, readfmt
 from qew.errors import QewError
 from qew.jsontypes import JsonObject
 from qew.ledger_config import Config
@@ -13,7 +13,7 @@ from qew.ledger_event import State, attachments_after
 from qew.references import external_references
 from qew.ledger_item import Kind
 from qew.ledger_ids import sort_key
-from qew.ledger_store import Snapshot
+from qew.ledger_store import Snapshot, ledger_for
 
 
 READY_LIMIT = 30
@@ -122,13 +122,13 @@ def run(arguments: argparse.Namespace) -> bool:
 
 
 def snapshot_for(config: Config) -> Snapshot:
-    return ledger_check.read_snapshot(cmd_items.ledger_for(config))
+    return ledger_check.read_snapshot(ledger_for(config))
 
 
 def scoped_snapshot_for(config: Config) -> Snapshot:
     """The lazy snapshot for a read of named items: each item, its events and its fold are read when first asked for, so the cost is what
     the read touches; damage in an item it never reads is `qew check`'s to report."""
-    return cmd_items.ledger_for(config).snapshot()
+    return ledger_for(config).snapshot()
 
 
 def print_rows(snapshot: Snapshot, ids: list[str], as_json: bool, work_state: bool = False, progress: bool = False, bodies: bool = False) -> None:

@@ -19,7 +19,7 @@ from qew import attachments, evidence_header, filelock, ledger_aliases, ledger_h
 from qew.errors import NotFound, QewError
 from qew.mirror_types import MirrorRecord
 from qew.ledger_aliases import ITEM_FILE
-from qew.ledger_config import LEDGER_FILE
+from qew.ledger_config import LEDGER_FILE, Config
 from qew.ledger_event import Event, Folded, State, fold, needs_after, parse_event, parse_event_trusted, valid_actor
 from qew.ledger_item import Item, clean_item_text, parse_item, raw_item_text, read_item_text, render_item
 from qew.jsontypes import JsonObject
@@ -809,6 +809,11 @@ def open_ledger(path: Path, prefix: str) -> Ledger:
         raise QewError(f'{path / LEDGER_FILE}: evidence must be "strict" or "lenient"', 1)
     declared = data.get("schema_version", 1)
     return Ledger(path, prefix, parse_modes(data.get("id_mode"), ("epic", "issue", "task")), declared if type(declared) is int else 1, mode == "strict")
+
+
+def ledger_for(config: Config) -> Ledger:
+    """Open the configured ledger with the checkout's commit policy."""
+    return replace(open_ledger(config.ledger_path, config.prefix), commits=config.replication.auto_commit)
 
 
 BASELINES = "baselines"

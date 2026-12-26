@@ -95,7 +95,7 @@ def unblock(config: Config, number: int, by: list[int], target: str | None, buil
 def release_dependents(config: Config, merged: int, build: Build | None = None) -> list[str]:
     """After pull request `merged` landed: take it out of every blocked pull request that waits on it. One line per pull request;
     a pull request that cannot be edited is named, never an error (the merge already happened)."""
-    from qew.cmd_items import ledger_for
+    from qew.ledger_store import ledger_for
 
     lines: list[str] = []
     for record in pr_record.waiting_on(ledger_for(config), merged):

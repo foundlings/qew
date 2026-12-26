@@ -16,7 +16,7 @@ from qew.cmd_pr import (
     MERGE_RECHECK_SECONDS, READERS, SCHEMA_VERSION, Build, Loaded, MergeOptions, _merge_options, branch_line, forge_errors, hand_off, land_declared, load,
     merge_pull_request, refusals_for, settle,
 )
-from qew.cmd_items import ledger_for
+from qew.ledger_store import ledger_for
 from qew.errors import QewError
 from qew.ledger_config import Config
 from qew.forge import RemotePullRequest

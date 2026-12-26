@@ -8,12 +8,11 @@ from datetime import datetime, timedelta
 from collections.abc import Callable, Sequence
 
 from qew import trace, claim_reconcile, cmd_divergence, forge_registry, instants, label_prune, ledger_check, ledger_config, replication, sync_plan, sync_scope, syncworker
-from qew.cmd_items import ledger_for
 from qew.cmd_read import limit_type
 from qew.errors import QewError
 from qew.forge import Forge, ForgeError
 from qew.ledger_config import Config, Mirror
-from qew.ledger_store import Ledger
+from qew.ledger_store import Ledger, ledger_for
 from qew.forge_pull import PullReport, pull_items, pull_target, wiped
 from qew.sync import Target, TargetReport, sync_target
 

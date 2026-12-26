@@ -10,12 +10,11 @@ from dataclasses import asdict, dataclass, field
 from typing import TypedDict
 
 from qew import code_vcs, pr_gate, pr_record, remote_options
-from qew.cmd_items import ledger_for
 from qew.errors import QewError
 from qew.ledger_config import Config
 from qew.ledger_event import State
 from qew.ledger_item import Kind
-from qew.ledger_store import Snapshot, actor
+from qew.ledger_store import Snapshot, actor, ledger_for
 from qew.mirror_types import MirrorRecord
 from qew.pr_links import LINKS_SCHEMA
 from qew.pr_record import PrRecord

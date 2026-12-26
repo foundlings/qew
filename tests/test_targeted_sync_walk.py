@@ -9,8 +9,7 @@ import unittest
 from unittest.mock import patch
 
 from qew import ledger_config, sync
-from qew.cmd_items import ledger_for
-from qew.ledger_store import Ledger
+from qew.ledger_store import Ledger, ledger_for
 from qew.cmd_project import ensure
 from qew.cmd_sync import sync_command
 from tests.ledger_harness import QUOTE, World

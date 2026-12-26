@@ -8,12 +8,12 @@ import sys
 import threading
 
 from qew import (
-    claude_hook, cmd_items, codex_hook, inbox, ledger_check, ledger_conflicts, prime, cursor_hook, git_hook, hook_guard, hook_merge, hook_words, ledger_config,
+    claude_hook, codex_hook, inbox, ledger_check, ledger_conflicts, prime, cursor_hook, git_hook, hook_guard, hook_merge, hook_words, ledger_config,
     opencode_hook, vcs_check,
 )
 from qew.errors import QewError
 from qew.ledger_event import State
-from qew.ledger_store import actor
+from qew.ledger_store import actor, ledger_for
 
 AGENTS = hook_words.AGENTS
 TARGETS = AGENTS + ("git",)
@@ -120,7 +120,7 @@ def _checkout_root() -> Path:
 
 def _vcs_check(arguments: argparse.Namespace) -> bool:
     config = ledger_config.load()
-    snapshot = cmd_items.ledger_for(config).snapshot()
+    snapshot = ledger_for(config).snapshot()
     if arguments.message_file:
         try:
             message = Path(arguments.message_file).read_text(encoding="utf-8")
@@ -224,7 +224,7 @@ def _unevidenced_jj_pushes(command: str, cwd: Path | None) -> tuple[list[str], l
     if not revsets or cwd is None or ledger_config.find_root(cwd) is None:
         return [], []
     config = ledger_config.load(cwd)
-    snapshot = cmd_items.ledger_for(config).snapshot()
+    snapshot = ledger_for(config).snapshot()
     reasons: list[str] = []
     undecided: list[str] = []
     for revset in revsets:
@@ -250,7 +250,7 @@ def _prime(cwd: Path | None) -> str | None:
     if ledger_config.find_root(cwd) is None:
         return None
     config = ledger_config.load(cwd)
-    snapshot = ledger_check.read_snapshot(cmd_items.ledger_for(config))
+    snapshot = ledger_check.read_snapshot(ledger_for(config))
     text = prime.build(snapshot, prime.HOOK, len(ledger_conflicts.collect(config, snapshot)))
     try:
         login = inbox.require_login(actor())
@@ -263,7 +263,7 @@ def _prime(cwd: Path | None) -> str | None:
 def _push_reminder(command: str, cwd: Path | None) -> str | None:
     if not hook_guard.pushes(command) or ledger_config.find_root(cwd) is None:
         return None
-    snapshot = cmd_items.ledger_for(ledger_config.load(cwd)).snapshot()
+    snapshot = ledger_for(ledger_config.load(cwd)).snapshot()
     me = actor()
     pending = [
         snapshot.short(item_id)

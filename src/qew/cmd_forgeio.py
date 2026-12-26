@@ -3,7 +3,7 @@
 import argparse
 
 from qew import cmd_transfer, forge_registry, ledger_config
-from qew.cmd_items import ledger_for
+from qew.ledger_store import ledger_for
 from qew.cmd_sync import choose, mirrors_with_boards, render
 from qew.errors import QewError
 from qew.ledger_config import Config, Mirror

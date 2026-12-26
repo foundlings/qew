@@ -6,11 +6,11 @@ text findings; nothing is rewritten. Triage is the only list-shaped read that pr
 
 import argparse
 
-from qew import cmd_items, ledger_check, ledger_config, ledger_graph, read_filter, read_view, readfmt, text_findings, tomllib_section
+from qew import ledger_check, ledger_config, ledger_graph, read_filter, read_view, readfmt, text_findings, tomllib_section
 from qew.jsontypes import JsonObject
 from qew.ledger_config import CONFIG, Config
 from qew.ledger_event import State
-from qew.ledger_store import Snapshot
+from qew.ledger_store import Snapshot, ledger_for
 
 
 def register(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
@@ -23,7 +23,7 @@ def run(arguments: argparse.Namespace) -> bool:
     if arguments.command != "triage":
         return False
     config = ledger_config.load()
-    snapshot = ledger_check.read_snapshot(cmd_items.ledger_for(config))
+    snapshot = ledger_check.read_snapshot(ledger_for(config))
     groups = label_groups(config)
     found: list[tuple[str, list[str]]] = []
     for item_id in ledger_graph.ordered(snapshot, list(snapshot.items)):

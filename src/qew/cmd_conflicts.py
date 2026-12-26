@@ -8,7 +8,7 @@ the `forge` value (accept) or keeping the `ledger` value (reject). See docs/spec
 import argparse
 
 from qew import cmd_divergence, ledger_config, readfmt
-from qew.cmd_items import ledger_for
+from qew.ledger_store import ledger_for
 from qew.ledger_aliases import item_of_path
 from qew.errors import QewError
 from qew.ledger_config import Config

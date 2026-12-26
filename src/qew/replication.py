@@ -212,9 +212,7 @@ def _resolve_before_the_lock(arguments: argparse.Namespace, verb: str) -> None:
         changes: list[str] = list(getattr(arguments, "change", None) or [])
         reference = getattr(arguments, "item", None)
         if verb == "complete" and reference and not getattr(arguments, "manifest", None):
-            from qew.cmd_items import ledger_for
-
-            snapshot = ledger_for(config).snapshot()
+            snapshot = ledger_store.ledger_for(config).snapshot()
             item_id = snapshot.ledger.resolve(reference, list(snapshot.items))
             changes = [change for event in snapshot.folds[item_id].evidence for change in event.get("change_ids")]
         code_vcs.repository_url(config.root)  # recorded on every evidence event

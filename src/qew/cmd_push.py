@@ -8,7 +8,7 @@ import argparse
 import re
 
 from qew import claim_reconcile, forge_registry, ledger_config, replication
-from qew.cmd_items import ledger_for
+from qew.ledger_store import ledger_for
 from qew.errors import QewError
 from qew.cmd_sync import choose, mirrors_with_boards, pending_by_target, sync_command
 

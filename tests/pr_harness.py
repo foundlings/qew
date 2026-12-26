@@ -9,7 +9,7 @@ from unittest import mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "src"))
 
-from qew import cli, cmd_claim, cmd_items, ledger_config
+from qew import cli, cmd_claim, ledger_config, plan_apply, plan_file
 from qew.ledger_store import Ledger
 from qew.sync import Target, sync_target
 from tests.ledger_harness import QUOTE, World, git
@@ -46,9 +46,9 @@ class PrWorld:
     # -- items -------------------------------------------------------------------
     def item(self, title: str = "Work", kind: str = "issue", claim: bool = True, draft: bool = False,
              parent: str | None = None, body: str = "", sync: bool = True, by: str | None = None) -> str:
-        specs = [{"kind": kind, "title": title, "parent": parent or "", "body": body, **({"approved": False} if draft else {})}]
+        plan = plan_file.single({"kind": kind, "title": title, "parent": parent or "", "body": body})
         with self._env(by):
-            created = cmd_items.create(self.config, specs, None if draft else QUOTE, False)
+            created = plan_apply.apply(self.config, plan, None if draft else QUOTE, draft=draft, mark=False)
             item_id = created[0].split()[0]
             if claim and not draft:
                 cmd_claim.start(self.config, item_id)

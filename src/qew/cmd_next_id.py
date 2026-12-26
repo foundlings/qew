@@ -2,7 +2,8 @@
 
 import argparse
 
-from qew import cmd_items, ledger_config
+from qew import ledger_config
+from qew.ledger_store import ledger_for
 from qew.errors import QewError
 from qew.ledger_ids import next_id
 
@@ -19,7 +20,7 @@ def run(arguments: argparse.Namespace) -> bool:
         return False
     if not 1 <= arguments.count <= 10_000:
         raise QewError("--count must be between 1 and 10000", 2)
-    ledger = cmd_items.ledger_for(ledger_config.load())
+    ledger = ledger_for(ledger_config.load())
     taken = {*ledger.item_ids(), *ledger.aliases().by_alias}
     mode = ledger.id_modes[arguments.kind]
     if arguments.after:

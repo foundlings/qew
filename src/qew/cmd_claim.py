@@ -9,12 +9,11 @@ from collections import deque
 from typing import Any
 
 from qew import claim_authority, claim_fields, claim_reconcile, ledger_graph, outcome, replication, staged_start
-from qew.cmd_items import ledger_for
 from qew.errors import QewError
 from qew.ledger_config import Config
 from qew.ledger_event import Folded, State, fold
 from qew.ledger_item import Kind
-from qew.ledger_store import Ledger, Snapshot, actor
+from qew.ledger_store import Ledger, Snapshot, actor, ledger_for
 
 _STATE_REASON: dict[State | None, str] = {
     State.DRAFT: "it is a draft; only a human's quoted words release it (qew draft approve)",
