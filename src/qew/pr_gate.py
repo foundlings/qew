@@ -78,12 +78,12 @@ def refuse_missing_evidence(config: Config, snapshot: Snapshot, record: PrRecord
         )
 
 
-def require_declared(config: Config, snapshot: Snapshot, record: PrRecord, states: dict[str, State], head_sha: str) -> None:
+def require_declared(config: Config, snapshot: Snapshot, record: PrRecord, head_sha: str) -> None:
     """Only a closes declaration promises delivery. Recheck each member against its own head."""
     if record.closing is None:
         return
     with code_vcs.remembering():
-        for item in open_work(states, record):
+        for item in record.closing:
             require_results(config, snapshot, item, head_sha)
 
 
@@ -95,6 +95,8 @@ def require_results(config: Config, snapshot: Snapshot, item: str, head_sha: str
     if why := plan_claim.refusal(agreement):
         raise QewError(f"cannot complete {item}: {why}", 2)
     folded = snapshot.folds[item]
+    if folded.state in CLOSED_STATES:
+        raise QewError(f"{item} is already finished. Change its link to --related or remove it before merging", 2)
     if folded.state != State.CLAIMED:
         raise QewError(f"cannot complete {item}: claim the reviewed delivery first", 2)
     if snapshot.items[item].kind == Kind.EPIC:

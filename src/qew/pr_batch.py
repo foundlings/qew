@@ -150,7 +150,7 @@ def merge_batch(config: Config, numbers: list[int], target: str | None, options:
     lead = _lead(config, pulls)
     for number, (loaded, pull) in members.items():
         if number != lead:
-            pr_gate.require_declared(config, loaded.snapshot, loaded.record, loaded.states, pull.head_sha)
+            pr_gate.require_declared(config, loaded.snapshot, loaded.record, pull.head_sha)
     merged = merge_pull_request(config, lead, target, options, build, sleep, land=False)
     result = BatchMerged(lead, numbers, [*merged.lines])
     landed: list[tuple[Loaded, str]] = [(load(config, lead, target, build, reason, merging=True), pulls[lead].head_sha)]

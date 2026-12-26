@@ -811,8 +811,9 @@ retracting evidence or rewriting its commits. To replace evidence after completi
 A bulk or delivered-by completion with code requires matching observed changes that landed. Historical and
 superseded dispositions remain explicit exceptions. A batch cannot silently promote a missing check to a pass.
 
-For each open `closes` item with terms, both merge checks and the actual merge require current passing results.
-For code they must cite a single evidence event whose resolved commits all belong to that PR head. Ledger-only
+Both merge checks and the actual merge require each `closes` item with terms to be open with current passing results.
+For code, the results must cite one evidence event whose resolved commits all belong to that PR head.
+Change a finished item's link to `--related` or remove it. Ledger-only
 preflight warns if it cannot check the head locally and still checks the results. `remains` and `related`
 make no delivery promise. Landing checks again against the target, including offline and during repair.
 A failure after merge leaves the item open with a recorded reason. After recording fresh observations,
