@@ -54,7 +54,7 @@ class Replication:
     fetch_interval_s: float = 60.0
     sync_retry_s: float = 10.0
     sync_budget_s: float = 20.0
-    forge_concurrency: int = 4  # forge writes in flight at once during a sync (1: one at a time)
+    forge_concurrency: int = 4  # concurrent forge writes or scoped issue reads (reads capped at four)
     divergences: str = "ledger"  # "ledger": sync undoes forge-side changes itself (the ledger is the truth); "report": they wait for accept or reject
     sync_limit: int = 300  # pending writes an unscoped `qew sync` makes before it asks for --all or a scope (0: no limit)
     forge_failure_limit: int = 5  # consecutive items failing on a 5xx or a lost connection before a sync stops the target

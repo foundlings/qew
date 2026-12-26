@@ -14,14 +14,13 @@ from pathlib import Path
 from qew import claim_reconcile, code_vcs, complete_batch, evidence_batch, evidence_resolve, ledger_graph, manifest_rows, outcome
 from qew import cmd_items
 from qew.cmd_claim import holding, holds_ancestor
-from qew.cmd_items import ledger_for
 from qew.code_vcs import Landing
 from qew.errors import QewError
 from qew.jsontypes import JsonObject
 from qew.ledger_config import Config
 from qew.ledger_event import CLOSE_REASONS, State
 from qew.ledger_item import MAX_EVIDENCE_IDS, Kind, absence_problem
-from qew.ledger_store import Ledger, Snapshot, actor
+from qew.ledger_store import Ledger, Snapshot, actor, ledger_for
 from qew.requester import require_quote
 
 RELEASED_SHOWN = 5  # work a completion released, named in its one line

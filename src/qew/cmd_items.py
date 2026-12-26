@@ -1,6 +1,5 @@
-"""Commands that create, change and read items: init, create, set, show, list, ready, blocked, graph."""
+"""Initialize a ledger and edit items through init and set."""
 
-import json
 import os
 import sys
 from pathlib import Path
@@ -8,17 +7,12 @@ import tempfile
 from dataclasses import replace
 from collections.abc import Sequence
 
-from qew import graph_rules, ledger_config, ledger_fields, ledger_graph, ledger_labels
+from qew import graph_rules, ledger_config, ledger_fields, ledger_graph, ledger_labels, ledger_store
 from qew.errors import QewError
-from qew.jsontypes import JsonObject
 from qew.ledger_config import CONFIG, LEDGER_FILE, Config
 from qew.ledger_event import State
 from qew.ledger_item import title_is_one_line
-from qew.ledger_store import Ledger, actor, open_ledger
-
-
-def ledger_for(config: Config) -> Ledger:
-    return replace(open_ledger(config.ledger_path, config.prefix), commits=config.replication.auto_commit)
+from qew.ledger_store import Ledger, actor
 
 
 TRUST_GUIDANCE = (
@@ -65,7 +59,7 @@ def init(ledger: str | None) -> str:
             f'name = "{config.ledger_path.name}"\nschema_version = {ledger_config.CURRENT_SCHEMA}\n\n[id_mode]\nepic = "letters"  # phases: A, B .. Z, AA ..; or "base35-time" / "counter"\nissue = "base35-time"\ntask = "base35-time"\n',
         )
         created.append(str(marker))
-    from qew import ledger_repo  # late: the repository module reads the store, which loads this one
+    from qew import ledger_repo
 
     if ledger_repo.enable_untracked_cache(config.ledger_path):
         created.append("git config core.untrackedCache=true in the ledger")
@@ -99,7 +93,7 @@ def set_fields(
         raise QewError("a title is one line and not blank", 2)
     if body is not None and not body.strip():
         raise QewError("a replacement body must not be empty", 2)
-    ledger = ledger_for(config)
+    ledger = ledger_store.ledger_for(config)
     snapshot = ledger.snapshot()
     if "labels" in changes and (add_labels or remove_labels):
         raise QewError("--labels replaces the labels; use it alone or use --add-label and --remove-label", 2)
@@ -166,19 +160,11 @@ def set_fields(
     return audit
 
 
-def create(config: Config, specs: list[JsonObject], quote: str | None, import_events: bool = False) -> list[str]:
-    """File the given item specs in one step (the programmatic form of `qew create`); returns `ID state title` lines."""
-    from qew import plan_apply, plan_file  # late: plan_apply builds on this module
-
-    plan = plan_file.parse(json.dumps(specs).encode("utf-8"), "-")
-    return plan_apply.apply(config, plan, quote, False, import_events, mark=False)
-
-
 def set_manifest(config: Config, manifest: Path, dry_run: bool, allow_closed: bool = False) -> str:
     """Change labels and priorities of many items in one write; checked whole first (see set_batch)."""
     from qew import manifest_rows, set_batch
 
-    ledger = ledger_for(config)
+    ledger = ledger_store.ledger_for(config)
     snapshot = ledger.snapshot()
     rows = manifest_rows.read(ledger, manifest, list(snapshot.items), set_batch.ROW_KEYS)
     batch = set_batch.plan(snapshot, rows, allow_closed)

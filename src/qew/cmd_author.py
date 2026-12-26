@@ -3,7 +3,7 @@
 import argparse
 
 from qew import ledger_author, ledger_config, requester
-from qew.cmd_items import ledger_for
+from qew.ledger_store import ledger_for
 from qew.errors import QewError
 from qew.ledger_event import valid_actor
 

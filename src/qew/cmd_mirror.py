@@ -4,7 +4,7 @@ import argparse
 import json
 
 from qew import config_edit, forge_registry, ledger_config
-from qew.cmd_items import ledger_for
+from qew.ledger_store import ledger_for
 from qew.cmd_sync import choose
 from qew.errors import QewError
 from qew.forge import IssueSpec

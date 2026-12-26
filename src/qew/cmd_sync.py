@@ -8,12 +8,11 @@ from datetime import datetime, timedelta
 from collections.abc import Callable, Sequence
 
 from qew import trace, claim_reconcile, cmd_divergence, forge_registry, instants, label_prune, ledger_check, ledger_config, replication, sync_plan, sync_scope, syncworker
-from qew.cmd_items import ledger_for
 from qew.cmd_read import limit_type
 from qew.errors import QewError
 from qew.forge import Forge, ForgeError
 from qew.ledger_config import Config, Mirror
-from qew.ledger_store import Ledger
+from qew.ledger_store import Ledger, ledger_for
 from qew.forge_pull import PullReport, pull_items, pull_target, wiped
 from qew.sync import Target, TargetReport, sync_target
 
@@ -169,7 +168,7 @@ def sync_command(config: Config, wanted: str | None, item: None | str | Sequence
                 ledger.commit_local_baselines(target.slug)  # sync state kept only locally by qew before 6.31 joins the ledger
         # forge-side edits first, so the push cannot overwrite them; an item sync reads only those items' issues
         with trace.phase("pull"):
-            pulled = (pull_items(ledger, target, _touched(ledger, items)) if items and not full
+            pulled = (pull_items(ledger, target, _touched(ledger, items), config.replication.forge_concurrency) if items and not full
                       else pull_target(ledger, target, full=full, clock=clock))
         if pulled.failures or pulled.retry_after:
             failed = True

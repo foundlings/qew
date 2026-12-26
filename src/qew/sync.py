@@ -285,7 +285,7 @@ def _run_items(ledger: Ledger, snapshot: Snapshot, target: Target, report: Targe
                 in_a_row = 0
         return local
 
-    if workers <= 1:
+    if workers <= 1 or len(ids) <= 1:
         for item_id in ids:
             local = one(item_id)
             if local is None:

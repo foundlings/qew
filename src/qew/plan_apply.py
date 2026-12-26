@@ -13,14 +13,13 @@ import re
 from typing import Any
 
 from qew import evidence_backfill, evidence_resolve, attach_batch, comment_batch, graph_rules, ledger_fields, ledger_labels, ledger_config, plan_history, plan_policy, plan_terms
-from qew.cmd_items import ledger_for
 from qew.errors import QewError
 from qew.jsontypes import JsonObject
 from qew.ledger_config import Config
 from qew.ledger_event import Event, State, fold, needs_after, parse_event
 from qew.ledger_ids import LETTER_JUMP, letter_rank, letters_head, next_id, valid_id
 from qew.ledger_item import DEFAULT_PRIORITY, Item, Kind, from_header
-from qew.ledger_store import Ledger, Snapshot, actor, now
+from qew.ledger_store import Ledger, Snapshot, actor, ledger_for, now
 from qew.plan_file import KEY_SOURCE, Entry, Plan
 from qew.requester import require_quote
 

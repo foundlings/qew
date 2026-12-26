@@ -7,11 +7,10 @@ import json
 from collections.abc import Callable
 
 from qew import board_cards, forge_registry, ledger_config, sync_plan
-from qew.cmd_items import ledger_for
 from qew.cmd_sync import choose, mirrors_with_boards
 from qew.forge import COLUMNS, Board, Card, Forge, ForgeError, Unsupported
 from qew.ledger_config import Config, Mirror
-from qew.ledger_store import Ledger, Snapshot
+from qew.ledger_store import Ledger, Snapshot, ledger_for
 
 SCHEMA_VERSION = 1
 

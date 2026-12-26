@@ -10,12 +10,11 @@ from dataclasses import dataclass, field
 from typing import Literal
 
 from qew import cmd_claim, cmd_finish, code_vcs, ledger_graph, pr_links, pr_order, replication
-from qew.cmd_items import ledger_for
 from qew.errors import QewError
 from qew.ledger_config import Config
 from qew.ledger_event import State
 from qew.ledger_item import Kind
-from qew.ledger_store import Snapshot, actor
+from qew.ledger_store import Snapshot, actor, ledger_for
 from qew.pr_gate import evidence_covers
 from qew.pr_record import CLOSED_STATES, PrRecord
 

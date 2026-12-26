@@ -17,7 +17,6 @@ from collections.abc import Callable, Generator
 from concurrent.futures import ThreadPoolExecutor
 
 from qew import code_vcs, pr_budget, cmd_claim, cmd_pr_link, pr_links, pr_projection, ledger_graph, sync_plan, branch_cleanup, pr_adopt, forge_registry, ledger_config, pr_body, pr_checklist, pr_gate, pr_record, pr_unticked, replication, untrusted_text, vcs
-from qew.cmd_items import ledger_for
 from qew.cmd_sync import mirrors_with_boards
 from qew.errors import QewError
 from qew.forge import Forge, ForgeError, PullRequestSpec, RemotePullRequest, Unsupported
@@ -25,7 +24,7 @@ from qew.ledger_config import Config, Mirror
 from qew.ledger_event import State
 from qew.ledger_ids import valid_id
 from qew.ledger_item import Kind
-from qew.ledger_store import Ledger, Snapshot, actor, now
+from qew.ledger_store import Ledger, Snapshot, actor, ledger_for, now
 from qew.mirror_types import MirrorRecord
 from qew.pr_record import PrRecord
 from qew.pr_verify import Outcome, apply_and_verify

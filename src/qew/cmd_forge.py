@@ -10,12 +10,11 @@ import json
 from collections.abc import Callable
 
 from qew import config_edit, forge_registry, ledger_check, ledger_config, sync_plan
-from qew.cmd_items import ledger_for
 from qew.cmd_sync import choose, mirrors_with_boards
 from qew.errors import QewError
 from qew.forge import Forge, ForgeError, Unsupported
 from qew.ledger_config import Config, Mirror
-from qew.ledger_store import Ledger, Snapshot
+from qew.ledger_store import Ledger, Snapshot, ledger_for
 from qew.restore import restore_target
 from qew.sync import Target
 

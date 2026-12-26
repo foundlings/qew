@@ -12,7 +12,7 @@ from unittest import mock
 from tests.ledger_harness import World  # first: it puts src/ on the path
 from tests.plan_support import jsonl, listing, snapshot
 from qew import ledger_config, plan_apply, plan_file
-from qew.ledger_store import Ledger
+from qew.ledger_store import Ledger, ledger_for
 
 PLAN = jsonl(
     {"ref": "e", "kind": "epic", "title": "Epic"},
@@ -47,7 +47,7 @@ class PlanRerunWalk(unittest.TestCase):
 
     def kill_midway(self) -> None:
         config = ledger_config.load(self.world.code)
-        real = plan_apply.ledger_for(config)
+        real = ledger_for(config)
         crashing = DiesAtSecondItem(real.path, real.prefix, real.id_modes)
         plan = plan_file.parse(PLAN.encode(), "plan.jsonl")
         with mock.patch.object(plan_apply, "ledger_for", return_value=crashing):

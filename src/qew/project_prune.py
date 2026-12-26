@@ -10,7 +10,7 @@ import re
 from collections.abc import Callable
 
 from qew import board_cards, forge_registry, ledger_config, project_status
-from qew.cmd_items import ledger_for
+from qew.ledger_store import ledger_for
 from qew.cmd_sync import choose, mirrors_with_boards
 from qew.errors import QewError
 from qew.forge import COLUMNS, Board, Forge, ForgeError, Unsupported

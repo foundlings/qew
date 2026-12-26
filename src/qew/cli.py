@@ -9,7 +9,7 @@ from pathlib import Path
 from types import ModuleType
 from collections.abc import Sequence
 
-from qew import __version__, ledger_store, ledger_fields, evidence_resolve, code_prose, editor, outcome, replication, cmd_draft, cmd_items, ledger_check, ledger_config, plan_apply, plan_input
+from qew import __version__, ledger_store, ledger_fields, evidence_resolve, code_prose, editor, outcome, replication, cmd_draft, ledger_check, ledger_config, plan_apply, plan_input
 from qew.command_modules import COMMAND_MODULE, CORE_COMMANDS
 from qew.errors import NotFound, QewError
 
@@ -221,6 +221,9 @@ def _run(arguments: argparse.Namespace) -> None:
     for plugin in _plugins(_wanted_modules([arguments.command])):
         if plugin.run(arguments):
             return
+    if command in ("init", "set"):
+        from qew import cmd_items
+
     if command == "init":
         print(cmd_items.init(arguments.ledger))
         return
@@ -276,7 +279,7 @@ def _run(arguments: argparse.Namespace) -> None:
             print("\n".join(f"{i} {k}: {o} -> {n}" if k != "body" else f"{i} body changed" for i, k, o, n in changed)
                   or f"{' '.join(arguments.items)} unchanged")
     elif command == "check":
-        ledger = cmd_items.ledger_for(config)
+        ledger = ledger_store.ledger_for(config)
         if arguments.stale_claims:
             from qew import stale_claim_report
 

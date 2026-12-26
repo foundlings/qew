@@ -8,13 +8,12 @@ from pathlib import Path
 from collections.abc import Callable
 
 from qew import forge_registry, hook_guard, ledger_config, pr_links, pr_record
-from qew.cmd_items import ledger_for
 from qew.cmd_sync import mirrors_with_boards
 from qew.errors import QewError
 from qew.forge import Forge, ForgeError
 from qew.ledger_config import Config, Mirror
 from qew.ledger_event import State
-from qew.ledger_store import Ledger, actor
+from qew.ledger_store import Ledger, actor, ledger_for
 
 Build = Callable[[Mirror], Forge]
 

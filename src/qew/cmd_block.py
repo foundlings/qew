@@ -4,7 +4,8 @@ import argparse
 import json
 
 from qew import ledger_config
-from qew.cmd_items import ledger_for, set_fields
+from qew.cmd_items import set_fields
+from qew.ledger_store import ledger_for
 from qew.errors import QewError
 from qew.ledger_config import Config
 from qew.ledger_event import State

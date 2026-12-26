@@ -3,7 +3,7 @@
 import argparse
 
 from qew import pr_links, close_repair, cmd_sync, evidence_backfill, evidence_resolve, forge_registry, ledger_config
-from qew.cmd_items import ledger_for
+from qew.ledger_store import ledger_for
 from qew.errors import QewError
 
 

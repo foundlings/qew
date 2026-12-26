@@ -5,7 +5,7 @@ import json
 from typing import TypedDict
 
 from qew import ledger_config, outcome, plan_history, plan_input, plan_terms
-from qew.cmd_items import ledger_for
+from qew.ledger_store import ledger_for
 from qew.errors import QewError
 from qew.ledger_event import fold
 from qew.untrusted_text import show

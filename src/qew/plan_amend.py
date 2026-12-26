@@ -4,7 +4,7 @@ import argparse
 import json
 
 from qew import ledger_config, ledger_graph, outcome, plan_file, plan_history, plan_input, plan_policy, plan_terms
-from qew.cmd_items import ledger_for
+from qew.ledger_store import ledger_for
 from qew.errors import QewError
 from qew.ledger_event import State
 from qew.ledger_store import actor

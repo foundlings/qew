@@ -9,14 +9,14 @@ import heapq
 import json
 from pathlib import Path
 
-from qew import cmd_items, cmd_read, graph_rules, ledger_config, ledger_fields, ledger_graph, ledger_labels, plan_file, plan_history, plan_policy, plan_terms, untrusted_text
+from qew import cmd_read, graph_rules, ledger_config, ledger_fields, ledger_graph, ledger_labels, plan_file, plan_history, plan_policy, plan_terms, untrusted_text
 from qew.errors import QewError
 from qew.jsontypes import JsonObject
 from qew.ledger_aliases import ITEM_FILE
 from qew.ledger_config import Config
 from qew.ledger_ids import sort_key, valid_id
 from qew.ledger_item import Item, check_header_values, parse_item, render_item
-from qew.ledger_store import Snapshot
+from qew.ledger_store import Snapshot, ledger_for
 from qew.requester import require_quote
 
 MAX_FILE_BYTES = 1024 * 1024
@@ -148,7 +148,7 @@ def write_tree(snapshot: Snapshot, directory: Path) -> int:
 def import_directory(config: Config, directory: str, quote: str | None) -> list[str]:
     """Read DIR/items/ID/item.md into the ledger as drafts (approved with a human's quote), ids kept; the exported tree is a transfer of someone else's work, so without a quote it stays a draft."""
     verified = require_quote(quote) if quote is not None else None
-    ledger = cmd_items.ledger_for(config)
+    ledger = ledger_for(config)
     parsed = _read_tree(Path(directory))
     snapshot = ledger.snapshot()
     existing = snapshot.items

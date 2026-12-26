@@ -4,7 +4,7 @@ import argparse
 from collections.abc import Callable
 
 from qew import forge_registry, ledger_config, project_prune, project_status, sync_plan, untrusted_text
-from qew.cmd_items import ledger_for
+from qew.ledger_store import ledger_for
 from qew.cmd_sync import choose, mirrors_with_boards
 from qew.errors import QewError
 from qew.forge import COLUMNS, Forge, ForgeError, Unsupported
