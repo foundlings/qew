@@ -173,7 +173,7 @@ shape prime: additional_context context_bytes schema_version
   format) and `events.json` (per item: event type, time, actor; import ignores it). Output is deterministic. A
   non-empty directory, a symbolic link or a ledger with a dangling edge or a cycle is refused before any write.
 - `qew export --json`: print the items as one JSON array that `qew create --from-file` accepts (keys `id kind title
-  parent needs labels priority created body`), each item after the items it references. Exactly one of
+  parent needs labels priority created body`, plus `fields` and `discovered_from` when present). Parents and needs come first when possible. Discovery links never affect order. Exactly one of
   DIRECTORY and `--json`.
 
 
