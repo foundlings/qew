@@ -107,3 +107,15 @@ class ObservationsWalk(unittest.TestCase):
         self.refuses("complete", item)
         self.ok(*results)
         self.ok("complete", item)
+
+    def test_check_rejects_a_result_pointing_to_a_nonexistent_revision_or_evidence(self) -> None:
+        item = self.item()
+        self.ok("evidence", item, "--change", self.w.commit(), "--pass-check", "1", "Alex")
+        event = sorted(self.w.home("events", item).glob("*.json"))[-1]
+        original = json.loads(event.read_text())
+        for field in ("revision", "evidence_ref"):
+            with self.subTest(field=field):
+                event.write_text(json.dumps({**original, field: "absent"}))
+                result = self.w.run("check")
+                self.assertNotEqual(result.returncode, 0, result)
+                self.assertIn(item, result.stderr + result.stdout)
