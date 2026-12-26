@@ -209,7 +209,7 @@ def _touched(ledger: Ledger, items: Sequence[str]) -> list[str]:
     """The named items and the ones their change moves (dependents, parent epics)."""
     snapshot = ledger.snapshot()
     chosen = [ledger.resolve(one, list(snapshot.items)) for one in items]
-    return sorted({*chosen, *(i for one in chosen for i in sync_plan.moved_by(snapshot, one))})
+    return sorted(sync_plan.touched(snapshot, chosen))
 
 
 def pending_by_target(ledger: Ledger, mirrors: list[Mirror], only: None | str | Sequence[str] = None) -> dict[str, list[tuple[str, str]]]:
