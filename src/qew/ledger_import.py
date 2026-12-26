@@ -10,7 +10,7 @@ sync, which recreates issues (adopting by marker after a crash), links and board
 import re
 from collections.abc import Iterable
 
-from qew import label_style, sync_plan
+from qew import label_style, plan_policy, sync_plan
 from qew.forge import ForgeError, MARKER_PREFIX, RemoteIssue, Unsupported
 from qew.forge_pull import PullReport, clean_labels, pull_target
 from qew.forge_text import clean_body, clean_line
@@ -85,6 +85,7 @@ def import_target(ledger: Ledger, target: Target, history: bool = False) -> Pull
             created[issue.number] = item_id
             pending_links.append((item_id, parents, needs))
     numbers = {**known_numbers, **created}
+    plan_policy.check_needs(snapshot, {item_id: [numbers[n] for n in needs if n in known_numbers] for item_id, _, needs in pending_links})
     for item_id, parents, needs in pending_links:
         item = ledger.load_item(item_id)
         updated = item
@@ -117,9 +118,9 @@ def _restore_item(ledger: Ledger, target: Target, report: PullReport, issue: Rem
     }, clean_body(sync_plan.body_from_remote(issue.body)), "restored item")
     ledger.write_item(item)
     if state == "draft":
-        ledger.append_event(item_id, "drafted", provenance="forge-import")
+        ledger.append_event(item_id, "drafted", provenance="forge-import", **plan_policy.imported(ledger))
     else:
-        ledger.append_event(item_id, "approved", quote=RESTORED_QUOTE, provenance="forge-import")
+        ledger.append_event(item_id, "approved", quote=RESTORED_QUOTE, provenance="forge-import", **plan_policy.imported(ledger))
         if state == "claimed":
             ledger.append_event(item_id, "claimed", owner=issue.assignee or "unknown", provenance="forge-import")
         elif state == "completed":

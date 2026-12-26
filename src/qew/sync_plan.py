@@ -127,21 +127,24 @@ def column(snapshot: Snapshot, item_id: str) -> str:
         return IN_PROGRESS
     if rolled:
         return rolled
-    if not ledger_graph.blockers(snapshot, item_id):
+    if ledger_graph.is_ready(snapshot, item_id):
         return READY
     return BACKLOG
 
 
-def moved_by(snapshot: Snapshot, item_id: str) -> list[str]:
-    """Items whose board status can change because `item_id` changed: its direct dependents and its ancestors."""
-    moved = [other.id for other in snapshot.items.values() if item_id in other.needs]
-    parent = snapshot.items[item_id].parent
-    seen = set()
-    while parent and parent in snapshot.items and parent not in seen:
-        seen.add(parent)
-        moved.append(parent)
-        parent = snapshot.items[parent].parent
-    return moved
+def touched(snapshot: Snapshot, chosen: Iterable[str]) -> set[str]:
+    """Named issues, their direct dependents and all ancestors of the named issues."""
+    blocks = ledger_graph.blocks(snapshot)
+    touched_ids = set()
+    for item_id in chosen:
+        touched_ids.update(blocks.get(item_id, ()))
+        ancestor = item_id
+        seen: set[str] = set()
+        while ancestor and ancestor in snapshot.items and ancestor not in seen:
+            seen.add(ancestor)
+            ancestor = snapshot.items[ancestor].parent
+        touched_ids.update(seen)
+    return touched_ids
 
 
 def _rolled_up(snapshot: Snapshot, item_id: str) -> str | None:

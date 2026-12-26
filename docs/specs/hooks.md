@@ -22,7 +22,8 @@ They run `qew hook session-start|pre-tool|post-tool --agent NAME`; the agent pay
 - **session-start** prints the `qew prime` context in its hook variant (commands.md): counts, four convention
   lines, then Next ready, Active, Blocked and Contradictions with at most 3 quoted titles per section (64 bytes
   each), the verbs `ready start evidence complete show draft`, and titles that hide text withheld and named under
-  Contradictions. The whole text is at most 2000 bytes. When reading the ledger takes longer than 3 s (`QEW_HOOK_BUDGET_S`), it
+  Contradictions. Claimed epics appear under Active. Structured items use IDs, counts and a review or resume
+  hint without terms, observations or release text. The whole text is at most 2000 bytes. When reading the ledger takes longer than 3 s (`QEW_HOOK_BUDGET_S`), it
   prints one line (`Qew ledger summary skipped ... Run qew status`) and exits 0 at once: the agents cut a hook off after 10 s. Outside a
   Qew repository, or on an unreadable ledger, it prints nothing. opencode has no session-start
   entry (its plugin API has no context-injection point at session start).
@@ -43,7 +44,7 @@ They run `qew hook session-start|pre-tool|post-tool --agent NAME`; the agent pay
   Known gaps: wrappers taking a value (`sudo -u x`), `eval`, scripts from files.
 - **post-tool** prints nothing except one line after `git push` or `jj git push` when the ledger
   holds claimed items owned by the current actor without evidence (one bounded line; another actor's claims are ignored). Read-only.
-  After `qew pr merge N` run by the agent it also prints one line per claimed item recorded for that pull request
+  After `qew pr merge N` run by the agent it also prints one line per claimed item that pull request closes on the selected target
   once the forge reports it merged: `qew complete ITEM` (or `qew evidence ITEM` first when none is recorded), or,
   for another actor's claim, the `--take-over` form, never a takeover. Decision: a raw `gh pr merge` is refused
   by pre-tool, so there is no automatic landing; merges that happen anyway (forge UI, auto-merge) are caught by

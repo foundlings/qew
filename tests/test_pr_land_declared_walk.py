@@ -110,6 +110,60 @@ class LandDeclaredWalk(unittest.TestCase):
         self.assertEqual(merged.code, 0, merged)
         self.assertEqual([e for e in self.pr_events() if e["type"] == "land_pending"], [])
 
+    def test_dependency_order_outweighs_either_id_order_without_repair(self) -> None:
+        """A prerequisite with a later id must still land before its dependent."""
+        for reverse in (True, False):
+            with self.subTest(reverse=reverse):
+                top, base = sorted((self.w.item("First"), self.w.item("Second")), reverse=not reverse)
+                self.assertEqual(self.w.qew("set", top, "--needs", base).code, 0)
+                number, _ = self.pr(top, "--closes", top, base)
+                self.assertEqual(self.w.qew("pr", "merge", str(number), "--check", "--ledger-only").code, 0)
+                run = self.w.qew("pr", "merge", str(number))
+                self.assertEqual(run.code, 0, run)
+                self.assertEqual((self.state(base), self.state(top)), ("completed", "completed"), run)
+                self.assertNotIn("repair with", run.out)
+
+    def test_cross_member_dependencies_do_not_swap_the_delivery_evidence(self) -> None:
+        """Cross-PR ordering affects completion, never the change id belonging to a PR."""
+        top, base = self.w.item("Dependent"), self.w.item("Prerequisite")
+        self.assertEqual(self.w.qew("set", top, "--needs", base).code, 0)
+        one, first = self.pr(base, "--closes", base)
+        two, second = self.pr(top, "--closes", top)
+        self.w.forge.merges_with[two] = [one]
+        run = self.w.qew("pr", "merge", str(one), str(two))
+        self.assertEqual(run.code, 0, run)
+        self.assertEqual((self.state(base), self.state(top)), ("completed", "completed"), run)
+        self.assertEqual((self.evidence(base), self.evidence(top)), ([first], [second]))
+
+    def test_closed_is_not_completed_for_a_prerequisite(self) -> None:
+        """A dropped prerequisite would otherwise pass preflight and leave the dependent pending."""
+        top, base = self.w.item("Dependent"), self.w.item("Dropped")
+        self.assertEqual(self.w.qew("set", top, "--needs", base).code, 0)
+        self.assertEqual(self.w.qew("close", base, "--reason", "not_planned", "--leave-dependants").code, 0)
+        number, _ = self.pr(top, "--closes", top)
+        run = self.w.qew("pr", "merge", str(number), "--check", "--ledger-only")
+        self.assertEqual(run.code, 2, run)
+        self.assertIn(base, run.err)
+        self.assertIn("completed", run.err)
+
+    def test_mixed_cycle_refuses_preflight_and_leaves_a_recoverable_pending_record_after_merge(self) -> None:
+        """A child needs its parent, which in turn needs the child finished. Independent work can still land."""
+        epic = self.w.item("Parent", kind="epic")
+        child = self.w.item("Child", parent=epic)
+        other = self.w.item("Independent")
+        self.assertEqual(self.w.qew("set", child, "--needs", epic).code, 0)
+        number, _ = self.pr(epic, "--closes", epic, child, other)
+        check = self.w.qew("pr", "merge", str(number), "--check", "--ledger-only")
+        self.assertEqual(check.code, 2, check)
+        self.assertIn("cycle", check.err)
+        self.assertIn(child, check.err)
+        self.assertIn(epic, check.err)
+        run = self.w.qew("pr", "merge", str(number))
+        self.assertEqual(run.code, 0, run)
+        self.assertEqual(self.state(other), "completed")
+        self.assertIn("cycle", run.out)
+        self.assertEqual({e["item"] for e in self.pr_events() if e["type"] == "land_pending"}, {epic, child})
+
     def test_union_members_get_their_own_evidence_never_the_whole_unions(self) -> None:
         """Prevents every item of a union citing every member's changes as proof."""
         first, second = self.w.item("First"), self.w.item("Second")

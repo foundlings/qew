@@ -6,7 +6,7 @@ wrote after the forge accepted the open.
 
 from collections import deque
 from dataclasses import dataclass
-from typing import cast
+from typing import NamedTuple, cast
 
 from qew import ledger_layout, ledger_store, pr_hosts, pr_links
 from qew.mirror_types import MirrorRecord
@@ -122,6 +122,33 @@ def covered_items(ledger: Ledger, host: str, mirror: MirrorRecord) -> tuple[tupl
     if isinstance(frozen, list) and all(isinstance(i, str) for i in frozen):
         return tuple(frozen), None
     return (), None
+
+
+def merged(ledger: Ledger, key: str, mirror_state: object) -> bool:
+    """A known merge may precede the next mirror refresh."""
+    return mirror_state == "merged" or (ledger.schema >= pr_links.LINKS_SCHEMA and "merged_seen" in pr_links.event_types(ledger, key))
+
+
+class DeliveryRequests(NamedTuple):
+    closes: dict[str, list[MirrorRecord]]
+    remains: dict[str, list[MirrorRecord]]
+
+
+def delivery_requests(ledger: Ledger) -> DeliveryRequests:
+    """Index declared deliveries, or frozen coverage on ledgers predating declarations."""
+    found: dict[str, list[MirrorRecord]] = {}
+    partial: dict[str, list[MirrorRecord]] = {}
+    for host, mirror in entries(ledger):
+        covered, closing = covered_items(ledger, host, mirror)
+        if closing is None and ledger.schema >= pr_links.LINKS_SCHEMA:
+            continue
+        if merged(ledger, mirror["_target"], mirror.get("state")):
+            mirror = mirror.copy()
+            mirror["state"] = "merged"
+        closes = set(covered if closing is None else closing)
+        for item_id in covered:
+            (found if item_id in closes else partial).setdefault(item_id, []).append(mirror)
+    return DeliveryRequests(found, partial)
 
 
 def _record(ledger: Ledger, host: str, mirror: MirrorRecord) -> PrRecord:

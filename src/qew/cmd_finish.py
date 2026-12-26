@@ -11,17 +11,16 @@ import sys
 from dataclasses import replace
 from pathlib import Path
 
-from qew import claim_reconcile, code_vcs, complete_batch, evidence_batch, evidence_resolve, ledger_graph, manifest_rows, outcome
+from qew import claim_reconcile, code_vcs, complete_batch, evidence_batch, evidence_resolve, ledger_graph, manifest_rows, observations, outcome, plan_claim
 from qew import cmd_items
 from qew.cmd_claim import holding, holds_ancestor
-from qew.cmd_items import ledger_for
 from qew.code_vcs import Landing
 from qew.errors import QewError
 from qew.jsontypes import JsonObject
 from qew.ledger_config import Config
 from qew.ledger_event import CLOSE_REASONS, State
 from qew.ledger_item import MAX_EVIDENCE_IDS, Kind, absence_problem
-from qew.ledger_store import Ledger, Snapshot, actor
+from qew.ledger_store import Ledger, Snapshot, actor, ledger_for
 from qew.requester import require_quote
 
 RELEASED_SHOWN = 5  # work a completion released, named in its one line
@@ -34,6 +33,9 @@ def register(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> N
     evidence.add_argument("--manifest", metavar="FILE", help="instead of ITEM: a JSON Lines file of {item, change_ids} rows, recorded in one commit")
     evidence.add_argument("--dry-run", action="store_true", help="with --manifest: say what would be recorded and write nothing")
     evidence.add_argument("--change", action="append", default=[], help="change id (jj) or commit (git), repeatable; default is the current one")
+    evidence.add_argument("--pass-check", nargs=2, metavar=("N", "ACTUAL"), action="append", default=[], help="record a passing observation for check N, repeatable")
+    evidence.add_argument("--fail-check", nargs=2, metavar=("N", "ACTUAL"), action="append", default=[], help="record a failing observation for check N, repeatable")
+    evidence.add_argument("--proof", help="reference the document or report for non-code checks instead of a change")
     evidence.add_argument("--vcs", choices=["jj", "git"], help="override the detected VCS")
     evidence.add_argument("--repair", action="store_true", help="replace the proof of a claimed or completed item with the named --change ids, which must be on the target branch (a completed item shows them)")
     evidence.add_argument("--retract", action="append", default=[], metavar="CHANGE", help="retract a cited change from an open item; pair with --reason")
@@ -82,6 +84,12 @@ def run(arguments: argparse.Namespace) -> bool:
         return True
     if arguments.command == "reopen" and (not arguments.item or arguments.dry_run):
         raise QewError("give ITEM, or --manifest FILE (--dry-run belongs to --manifest)", 2)
+    if arguments.command == "evidence" and (arguments.pass_check or arguments.fail_check or arguments.proof is not None):
+        if (arguments.manifest or arguments.dry_run or arguments.repair or arguments.retract or arguments.reason
+                or arguments.on_behalf_of or not arguments.item or (arguments.proof is not None and (arguments.change or arguments.vcs))):
+            raise QewError("supply ITEM and check results with either --change or --proof", 2)
+        print(_observe(config, arguments))
+        return True
     if arguments.command == "evidence" and arguments.manifest:
         if arguments.item or arguments.change or arguments.vcs or arguments.on_behalf_of or arguments.retract or arguments.reason or arguments.repair:
             raise QewError("--manifest replaces ITEM and the single-item options: give the manifest alone", 2)
@@ -178,6 +186,11 @@ def complete_manifest(config: Config, manifest: Path, quote: str | None, dry_run
             raise QewError(f"{where}: {error}", error.exit_code) from None
         rows.append(complete_batch.row({k: v for k, v in raw.items() if k != "item"}, item_id, where))
     batch = complete_batch.plan(snapshot, rows, ledger.evidence_strict)
+    for each in batch.rows:
+        if each.change_ids:
+            observations.require_cited(config, snapshot, each.item_id, list(each.change_ids))
+        else:
+            observations.require(snapshot, each.item_id, disposition=each.absent)
     if not dry_run:
         complete_batch.apply(ledger, batch, verified)
     return complete_batch.summary(batch, "would complete" if dry_run else "completed")
@@ -195,6 +208,27 @@ def evidence_manifest(config: Config, manifest: Path, dry_run: bool) -> str:
     return evidence_batch.summary(batch, "would record" if dry_run else "recorded")
 
 
+def _observe(config: Config, arguments: argparse.Namespace) -> str:
+    ledger, snapshot, item = _load(config, arguments.item, lazy=True)
+    _holder_check(snapshot, item, False)
+    submission = observations.proposed(snapshot, item, arguments.pass_check, arguments.fail_check, arguments.proof)
+    if submission.proof:
+        return observations.record(snapshot, item, submission, None, [])
+    kind = code_vcs.detect(config.root)
+    if arguments.vcs and arguments.vcs != kind:
+        raise QewError(f"the observed changes must resolve in this {kind} checkout", 2)
+    changes = arguments.change or [code_vcs.current_change(config.root, kind)]
+    if len(set(changes)) != len(changes) or any(not code_vcs.valid_change(kind, c) for c in changes):
+        raise QewError(f"expected distinct {kind} changes for the observation", 2)
+    evidence(config, item, changes, kind)
+    after = ledger.snapshot()
+    cited = next((e for e in after.folds[item].evidence if set(e.get("change_ids")) == set(changes)), None)
+    if cited is None:
+        raise QewError(f"{item}: cannot read back the recorded evidence", 1)
+    commits = observations.resolve(config, cited.get("change_ids"), landed=False)
+    return observations.record(after, item, submission, cited, commits)
+
+
 def _repair_evidence(config: Config, ledger: Ledger, snapshot: Snapshot, item_id: str, changes: list[str], vcs: str | None) -> str:
     """`evidence --repair`: new proof for a completed item. Plain evidence is refused after completion, so proof that was wrong (a
     rewritten git hash) could only be fixed by reopening; the named changes must be on the target branch, the old events stay as history,
@@ -202,6 +236,8 @@ def _repair_evidence(config: Config, ledger: Ledger, snapshot: Snapshot, item_id
     state = snapshot.folds[item_id].state
     if state not in (State.COMPLETED, State.CLAIMED, State.APPROVED):
         raise _refuse(snapshot, item_id, "repair the evidence of", "a claimed, approved or completed item")
+    if state == State.COMPLETED and plan_claim.agreement(snapshot, item_id).heads:
+        raise QewError(f"reopen {item_id} and verify the replacement evidence before completing it again", 2)
     if state != State.COMPLETED:
         holder = snapshot.folds[item_id].owner
         if state == State.CLAIMED and holder != actor() and not holds_ancestor(snapshot, item_id, actor()):
@@ -387,26 +423,20 @@ def complete(config: Config, reference: str, reason: str | None = None, take_ove
     previous = _holder_check(snapshot, item_id, take_over)
     if previous == "completed":  # a repeat is a quiet no-op: no second event
         return {"line": f"{item_id} completed (unchanged)", "id": item_id, "state": "unchanged"}
-    unmet = ledger_graph.blockers(snapshot, item_id)
-    if unmet:
-        raise QewError(f"cannot complete {item_id}: it needs {' '.join(unmet)} completed first", 2)
-    if ledger_graph.GATED_LABEL in item.labels:
-        raise QewError(ledger_graph.gated_refusal(item_id), 2)
     kids = ledger_graph.children(snapshot).get(item_id, [])
-    open_kids = [k for k in kids if snapshot.folds[k].state not in (State.COMPLETED, State.CLOSED)]
-    if open_kids:
-        count = f"{len(open_kids)} open child{'ren' if len(open_kids) != 1 else ''}"
-        raise QewError(f"cannot complete {item_id}: {count}, unfinished children {' '.join(open_kids)}", 2)
+    refusal = ledger_graph.completion_refusal(snapshot, item_id, kids)
+    if refusal:
+        raise QewError(refusal, 2)
     data: JsonObject = {}
     commits: list[str] = []
     if item.kind == Kind.EPIC:
         if no_commit is not None:
             raise QewError(f"{item_id} is an epic: it needs children, not code, so --no-commit does not apply", 2)
-        if not kids:
-            raise QewError(f"cannot complete {item_id}: an epic with no children has no completed work; close it", 2)
         if absent is not None:
             raise QewError(f"{item_id} is an epic: its evidence is its children, so --absent does not apply", 2)
-        data["absent"], data["absent_reason"] = "children", f"all {len(kids)} children completed"
+        completed = sum(snapshot.folds[kid].state == State.COMPLETED for kid in kids)
+        count = f"{completed} completed, {len(kids) - completed} closed" if completed < len(kids) else f"all {len(kids)} children completed"
+        data["absent"], data["absent_reason"] = "children", count
     elif no_commit is not None or absent is not None:
         if snapshot.folds[item_id].evidence:
             raise QewError(f"{item_id} has evidence recorded: complete it on that proof, or drop --no-commit and --absent", 2)
@@ -415,6 +445,8 @@ def complete(config: Config, reference: str, reason: str | None = None, take_ove
         cited, commits = _landed_commits(config, snapshot, item_id, branch)
         _refuse_self_citation(config, ledger, item_id, cited)
         data["evidence"], data["commits"], data["branch"] = cited, commits, branch
+    if "absent" in data:
+        observations.require(snapshot, item_id, disposition=data["absent"])
     prs = _merged_pull_requests(ledger, item_id)
     if prs:
         data["prs"] = prs
@@ -452,6 +484,7 @@ def _landed_commits(config: Config, snapshot: Snapshot, item_id: str, target: st
     unknown: list[str] = []
     unlanded: list[str] = []
     unresolved: list[str] = []
+    refusal: QewError | None = None
     for event in events:
         kind = event.get("vcs")
         if kind != checkout:
@@ -474,7 +507,16 @@ def _landed_commits(config: Config, snapshot: Snapshot, item_id: str, target: st
             else:
                 unlanded.append(change)
         if len(full) == len(event.get("change_ids")):
+            try:
+                observations.require(snapshot, item_id, event, full)
+            except QewError as error:
+                if error.exit_code != 2:
+                    raise
+                refusal = error
+                continue
             return list(event.get("change_ids")), full
+    if refusal:
+        raise refusal
     problems = list(dict.fromkeys(unresolved))
     if unknown:
         problems.append(f"evidence {' '.join(dict.fromkeys(unknown))} is unknown to this checkout (typo, or not fetched here yet)")
@@ -512,11 +554,10 @@ def _finish_parent(ledger: Ledger, child_id: str) -> dict[str, object]:
             snapshot = ledger.snapshot(lazy=True)
             parent_id = snapshot.items[current].parent
             parent = snapshot.items.get(parent_id)
-            if parent is None or parent.kind != Kind.EPIC or snapshot.folds[parent_id].state != State.APPROVED:  # an epic someone holds is finished by its holder
+            if parent is None or parent.kind != Kind.EPIC:
                 break
             kids = ledger_graph.children(snapshot)[parent_id]
-            states = [snapshot.folds[k].state for k in kids]
-            if any(s not in (State.COMPLETED, State.CLOSED) for s in states) or State.COMPLETED not in states:
+            if ledger_graph.epic_completion(snapshot, parent_id, kids) != ledger_graph.EpicCompletion.AUTOMATIC:
                 break
             ledger.append_event(parent_id, "completed", children_finished=len(kids), reason=f"all {len(kids)} children finished")
             finished.append(parent_id)
@@ -550,6 +591,10 @@ def close(config: Config, reference: str, reason: str | None = None, of: str | N
         if last and last[0].get("reason") == reason and all(last[0].get(k) == v for k, v in link.items()):
             return {"line": f"{item_id} closed ({reason}) (unchanged)", "id": item_id, "state": "closed"}  # a retry
         raise QewError(f"{item_id} is already closed", 2)
+    if moves:
+        from qew import plan_policy
+
+        plan_policy.check_needs(snapshot, moves)
     for dependant, needs in moves.items():
         cmd_items.write_edges(ledger, dependant, snapshot.items[dependant].needs, needs)
     data: JsonObject = {"reason": reason, **link}
@@ -633,6 +678,7 @@ def _close_delivered(config: Config, reference: str, reason: str | None, of: str
     if where != Landing.LANDED:
         raise QewError(f"cannot close {item_id}: {delivered_by} is {where.value} {branch}" if where == Landing.NOT_ANCESTOR
                        else f"cannot close {item_id}: {delivered_by} is {where.value}", 2)
+    observations.require_cited(config, snapshot, item_id, [delivered_by])
     ledger.append_event(item_id, "evidence", vcs=kind, change_ids=[commit], repo=code_vcs.repository_url(config.root))
     ledger.append_event(item_id, "completed", delivered_by=[commit], commits=[commit], branch=branch)
     result: dict[str, object] = {"line": f"{item_id} completed (delivered by {commit[:12]} on {branch})", "id": item_id, "state": "completed"}

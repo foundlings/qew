@@ -5,11 +5,11 @@ import json
 import shutil
 from pathlib import Path
 
-from qew import assignees, attach_batch, attachments, cmd_items, id_migration, ledger_config
+from qew import assignees, attach_batch, attachments, id_migration, ledger_config
 from qew.errors import QewError
 from qew.ledger_event import State, attachments_after
 from qew.ledger_ids import next_id, valid_id
-from qew.ledger_store import Ledger, actor
+from qew.ledger_store import Ledger, actor, ledger_for
 
 
 def register(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
@@ -43,7 +43,7 @@ def register(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> N
 def run(arguments: argparse.Namespace) -> bool:
     if arguments.command != "item":
         return False
-    ledger = cmd_items.ledger_for(ledger_config.load())
+    ledger = ledger_for(ledger_config.load())
     if arguments.item_command == "attach" and arguments.manifest:
         if arguments.item or arguments.source or arguments.name:
             raise QewError("--manifest replaces ITEM, SOURCE and --as: give the manifest alone", 2)

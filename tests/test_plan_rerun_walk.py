@@ -12,7 +12,7 @@ from unittest import mock
 from tests.ledger_harness import World  # first: it puts src/ on the path
 from tests.plan_support import jsonl, listing, snapshot
 from qew import ledger_config, plan_apply, plan_file
-from qew.ledger_store import Ledger
+from qew.ledger_store import Ledger, ledger_for
 
 PLAN = jsonl(
     {"ref": "e", "kind": "epic", "title": "Epic"},
@@ -47,7 +47,7 @@ class PlanRerunWalk(unittest.TestCase):
 
     def kill_midway(self) -> None:
         config = ledger_config.load(self.world.code)
-        real = plan_apply.ledger_for(config)
+        real = ledger_for(config)
         crashing = DiesAtSecondItem(real.path, real.prefix, real.id_modes)
         plan = plan_file.parse(PLAN.encode(), "plan.jsonl")
         with mock.patch.object(plan_apply, "ledger_for", return_value=crashing):
@@ -68,6 +68,33 @@ class PlanRerunWalk(unittest.TestCase):
         rows = {row["title"]: row for row in listing(self.world)}
         self.assertEqual(rows["Second"]["needs"], [rows["First"]["id"]])
         self.assertEqual(rows["Second"]["parent"], rows["Epic"]["id"])
+
+    def test_unreadable_first_event_cannot_turn_a_retry_into_a_new_item(self) -> None:
+        """A damaged provenance record must stop retries before allocation, even on an orphan."""
+        for schema in ("7", "9"):
+            for damage in ("truncated", "unreadable", "non-object"):
+                with self.subTest(schema=schema, damage=damage):
+                    w = World(schema=schema)
+                    self.addCleanup(w.close)
+                    args = ("--title", "Only once", "--key", "once")
+                    item = w.create(*args)
+                    path = next(w.home("events", item).glob("*.json"))
+                    if damage == "unreadable":
+                        path.unlink()
+                        path.mkdir()
+                        (w.home("items", item) / "item.md").unlink()
+                    else:
+                        path.write_text("{" if damage == "truncated" else "[]")
+                    before = snapshot(w)
+                    dry = w.run("create", *args, "--dry-run")
+                    self.assertEqual(dry.returncode, 1, dry.stdout + dry.stderr)
+                    self.assertIn(path.name, dry.stderr)
+                    self.assertEqual(snapshot(w), before)
+                    retry = w.run("create", *args)
+                    self.assertEqual(retry.returncode, 1, retry.stdout + retry.stderr)
+                    self.assertIn(path.name, retry.stderr)
+                    self.assertNotIn("Traceback", retry.stderr)
+                    self.assertEqual(snapshot(w), before)
 
     def test_rerunning_a_finished_plan_changes_nothing(self) -> None:
         """Idempotence: the second identical run must not write or duplicate anything."""

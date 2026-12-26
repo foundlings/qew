@@ -9,14 +9,13 @@ ancestors of the target branch, never for a union's whole range.
 from dataclasses import dataclass, field
 from typing import Literal
 
-from qew import cmd_claim, cmd_finish, code_vcs, pr_links, replication
-from qew.cmd_items import ledger_for
+from qew import cmd_claim, cmd_finish, code_vcs, ledger_graph, pr_links, pr_order, replication
 from qew.errors import QewError
 from qew.ledger_config import Config
 from qew.ledger_event import State
 from qew.ledger_item import Kind
-from qew.ledger_store import Snapshot, actor
-from qew.pr_gate import evidence_covers
+from qew.ledger_store import Snapshot, actor, ledger_for
+from qew.pr_gate import evidence_covers, require_results
 from qew.pr_record import CLOSED_STATES, PrRecord
 
 PendingKind = Literal["held", "open", "failed"]
@@ -47,14 +46,6 @@ class Report:
     clean: list[str] = field(default_factory=list)  # items already finished
     pending: list[Pending] = field(default_factory=list)
     notes: list[tuple[int, str, str]] = field(default_factory=list)  # (pull request, item, role) of the remains/related notes written
-
-
-def _depth(snapshot: Snapshot, item_id: str) -> int:
-    depth, seen, cursor = 0, {item_id}, snapshot.items[item_id].parent
-    while cursor and cursor in snapshot.items and cursor not in seen:
-        seen.add(cursor)
-        depth, cursor = depth + 1, snapshot.items[cursor].parent
-    return depth
 
 
 def _own(config: Config, member: Member, merge_sha: str) -> list[str]:
@@ -106,11 +97,17 @@ def land(config: Config, members: list[Member], merge_sha: str, evidence_by_pr: 
     ledger = ledger_for(config)
     own = evidence_by_pr if evidence_by_pr is not None else {m.record.number: _own(config, m, merge_sha) for m in members}
     first = ledger.snapshot()
-    work = [(m, item_id) for m in members for item_id in m.declaration.items("closes") if item_id in first.items]
-    work.sort(key=lambda pair: -_depth(first, pair[1]))  # children before the epics they finish
+    owners: dict[str, list[Member]] = {}
+    for member in members:
+        for item_id in member.declaration.items("closes"):
+            owners.setdefault(item_id, []).append(member)
+    order, blocked = pr_order.landing_order(first, owners, ledger_graph.children(first))
+    work = [(m, item_id) for item_id in order for m in owners[item_id]]
     for done, (member, item_id) in enumerate(work, 1):
         replication.progress(config, f"landing {done} of {len(work)}", say=len(work) > 1)  # the waiters for the write lock read this
         _land_one(config, member, item_id, own[member.record.number], integrator, report)
+    for item_id, why in blocked.items():
+        report.pending.extend(Pending(item_id, member.record.number, why, "failed") for member in owners[item_id])
     snapshot = ledger.snapshot()
     for member in members:
         for role in pr_links.ROLES[1:]:
@@ -150,7 +147,15 @@ def _land_one(config: Config, member: Member, item_id: str, changes: list[str], 
         report.pending.append(Pending(item_id, number, f"is claimed by {folded.owner}: `{fix} --integrator --reason TEXT` if you merged it, or `qew complete {item_id} --take-over --reason TEXT`", "held", folded.owner or ""))
         return
     takeover = f"integrator landed pr #{number} (held by {folded.owner}): {integrator}" if not mine and integrator is not None else None
-    if snapshot.items[item_id].kind != Kind.EPIC and not (evidence_covers(config, folded.evidence, member.head_sha) and cmd_finish.evidence_completes(config, snapshot, item_id)):  # head cited in an event with an id in no repository covers it yet completes nothing
+    try:
+        reviewed = require_results(config, snapshot, item_id, member.head_sha, landed=True)
+    except QewError as error:
+        report.pending.append(Pending(item_id, number, str(error), "failed"))
+        return
+    if reviewed is not None:
+        changes = reviewed
+    elif snapshot.items[item_id].kind != Kind.EPIC and not (evidence_covers(config, folded.evidence, member.head_sha)
+                                                          and cmd_finish.evidence_completes(config, snapshot, item_id)):
         if not changes:
             report.pending.append(Pending(item_id, number, f"has no evidence on {config.target}: none of this pull request's changes is an ancestor of it yet (fetch, then `{fix}`)", "open"))
             return

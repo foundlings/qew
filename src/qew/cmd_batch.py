@@ -10,15 +10,16 @@ import json
 from collections.abc import Callable
 from pathlib import Path
 
-from qew import cmd_claim, cmd_comment, cmd_finish, cmd_items, ledger_config, replication, snapshot_reuse
+from qew import plan_claim, cmd_claim, cmd_comment, cmd_finish, cmd_items, ledger_config, replication, snapshot_reuse
 from qew.errors import QewError
 from qew.jsontypes import JsonObject
 from qew.ledger_config import Config
-from qew.ledger_store import Ledger
+from qew.ledger_store import Ledger, ledger_for
 
 type Kind = str  # a field type: text, list or flag
 type Runner = Callable[[Config, Ledger, str, JsonObject], None]
 
+REVIEWS = "revisions"
 TEXT, LIST, FLAG, WHOLE = "text", "list", "flag", "number"
 
 
@@ -32,11 +33,19 @@ def run(arguments: argparse.Namespace) -> bool:
     if arguments.command != "batch":
         return False
     config = ledger_config.load()
-    ledger = cmd_items.ledger_for(config)
+    ledger = ledger_for(config)
     if arguments.dry_run:
         replication.discard_writes()  # before any row: a dry run's start rows must never post a claim on the primary
     with snapshot_reuse.reusing():
         rows = _read(ledger, Path(arguments.manifest))
+        if any(op == "start" for op, *_ in rows):
+            snapshot = ledger.snapshot()
+            for op, item_id, fields, line in rows:
+                if op == "start":
+                    try:
+                        plan_claim.receipts(snapshot, cmd_claim.claim_set(snapshot, item_id), _reviews(fields))
+                    except QewError as error:
+                        raise QewError(f"line {line}: start {item_id}: {error}", error.exit_code) from None
         for op, item_id, fields, line in rows:
             try:
                 OPS[op][1](config, ledger, item_id, fields)
@@ -85,6 +94,10 @@ def _read(ledger: Ledger, manifest: Path) -> list[tuple[str, str, JsonObject, in
 
 
 def _check(where: str, op: str, key: str, value: object, kind: Kind) -> None:
+    if kind == REVIEWS:
+        if isinstance(value, str) or (isinstance(value, list) and all(isinstance(r, str) for r in value)):
+            return
+        raise QewError(f"{where}: reviewed must be a revision or a list of revisions", 2)
     good = {
         TEXT: isinstance(value, str),
         LIST: isinstance(value, list) and all(isinstance(each, str) for each in value),
@@ -109,9 +122,14 @@ def _flag(fields: JsonObject, key: str) -> bool:
     return fields.get(key) is True
 
 
+def _reviews(fields: JsonObject) -> tuple[str, ...]:
+    revision = _text(fields, "reviewed")
+    return (revision,) if revision is not None else tuple(_list(fields, "reviewed"))
+
+
 def _start(config: Config, ledger: Ledger, item_id: str, fields: JsonObject) -> None:
     cmd_claim.start(config, item_id, False, None, _text(fields, "lane"), _text(fields, "workspace"), _text(fields, "kind"), _flag(fields, "offline"),
-                     _text(fields, "needs_on"))
+                     _text(fields, "needs_on"), _reviews(fields))
 
 
 def _evidence(config: Config, ledger: Ledger, item_id: str, fields: JsonObject) -> None:
@@ -151,7 +169,7 @@ def _set(config: Config, ledger: Ledger, item_id: str, fields: JsonObject) -> No
 
 
 OPS: dict[str, tuple[dict[str, Kind], Runner]] = {
-    "start": ({"lane": TEXT, "workspace": TEXT, "kind": TEXT, "offline": FLAG, "needs_on": TEXT}, _start),
+    "start": ({"lane": TEXT, "workspace": TEXT, "kind": TEXT, "offline": FLAG, "needs_on": TEXT, "reviewed": REVIEWS}, _start),
     "evidence": ({"change_ids": LIST, "on_behalf_of": TEXT}, _evidence),
     "complete": ({"reason": TEXT, "absent": TEXT, "no_commit": TEXT, "landed_on": TEXT, "take_over": FLAG}, _complete),
     "close": ({"reason": TEXT, "of": TEXT, "by": TEXT, "note": TEXT, "delivered_by": TEXT, "landed_on": TEXT, "repoint": FLAG, "leave_dependants": FLAG}, _close),

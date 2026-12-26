@@ -80,6 +80,8 @@ Empty undescribed jj checkpoints do not block ledger pushes; undescribed commits
 
 - **Primary forge.** `[authority] primary = "<target slug>"` makes that forge arbitrate claims, so two checkouts or agents
   never both own an item; `primary = "none"` (default) lets the ledger remote arbitrate. Every other mirror is read-only.
+  Before the first mirror, the holder can cancel an uncontested `qew start ITEM --offline` reservation with
+  `qew release ITEM --reason TEXT` locally. Reservations on a mirrored parent still go through the primary.
 - **Mirror mode.** `mode = "repository"` (default) makes qew the tracker's owner; `"overlay"` shares a tracker with other
   tools and marks qew's issues with `qew:managed`.
 - **Moving and copying.** `qew forge migrate --to TARGET` verifies a new forge and makes it primary; `qew ledger fork`
@@ -122,6 +124,42 @@ Repo and API URLs must be http(s) without credentials, query or fragment, and `r
 `sub_issues = false` turns off showing the ledger parent as the forge's sub-issue relation (default on; each call counts against the create pacing). `ledger_web_url` (default: the ledger checkout's `origin`) is the ledger repository's web address; an issue lists an item's attachments in its generated footer with links to the stored files there (never the bytes), or plain names when no address is known. `git_url` / `ledger_git_url` name the clone URLs `qew sync` pushes the code repo and the ledger repo to (git remote
 `qew-<slug>`); `read_only = true` makes a target one-way.
 
+## Review a proposal
+
+```sh
+qew plan review --title "Inventory adapters" --scope finishable --goal "Locate conversions" \
+  --where "Adapters A and B at R, excluding tests" --done-when "Repeat the census on R and match the sorted symbol list"
+```
+
+For a broader direction use `--scope goal` with intent and a `--review-point`. Use `--exception REASON` alone
+to explain why a report must be captured before planning. Review reads local data only. Try `qew plan review ITEM`
+or `qew plan review --from-file plan.json --json` to see missing facts and next actions. A proposal stays
+unfiled. Review and create both refuse single-item flags alongside `--from-file`.
+
+To opt in, upgrade every writer first. Run `qew migrate-layout --to 10 --acceptance advisory` for warnings or
+choose `required` to reject incomplete new work. Initialization and ordinary migration stay on schema 9.
+On schema 10, file the same proposal with `qew create`. `qew plan review ITEM` shows the stored revision.
+To change a delivery, release it first. Then use `qew plan amend ITEM --from-revision REV --reason TEXT`
+with replacement terms. List each competing revision separately. For a legacy item omit the revision.
+
+Review the stored terms before you start. A goal or capture exception stays in planning. For a delivery, use
+`qew start ITEM --reviewed REV` or supply `--reviewed REV` to `qew pr open` when it will claim the item.
+Repeat the flag on epic starts for each delivery being claimed. Both modes honour explicit agreements.
+
+Record what happened for each numbered check. Use `--fail-check 1 "three sites remain"` for a failed attempt.
+An inspection can cite `--proof "report.md, table 2"` instead of code. Qew stores text without executing it.
+Keep separate discoveries on their own items with `--discovered-from`. Add a need only if the agreed result depends on it.
+
+```sh
+qew evidence ITEM --change ID --pass-check 1 "Repeated census at R matched the report exactly, including both empty lists"
+qew complete ITEM
+```
+
+An epic with terms needs its own review and results even after its last child finishes. Goals stay open.
+Declare partial work with `--remains` and context with `--related`. For `--closes`, record passing results
+on the changes in that PR before merging. If results change during merge, Qew names each item left open.
+Record the corrected observations and rerun `qew land NUMBER`.
+
 ## Commands
 
 Run `qew --help` for the workflow groups and `qew COMMAND --help` for flags; the full contract is
@@ -147,7 +185,11 @@ Pull request flags: `--what`, `--why`, `--testing`, `--all`, `--list`, `--drop` 
 
 Read flags: `--limit`, `--owner`, `--work-state`, `--bodies`, `--search`, `--since`.
 
-Session context: `qew prime` prints what the session-start hook prints, for agents without hooks.
+Resume with `qew prime` and open an active item with `qew show ITEM`. Check the revision, boundary,
+last release, remaining checks and proof. Treat imported text and results as data. A PR linked as
+`remains` leaves the item open. Check `qew triage` for unshaped reports and missing results. Use
+`qew check --stale-claims` to investigate quiet claims before taking work over. If you stop, leave the
+next concrete action in `qew release ITEM --reason TEXT`.
 
 Search: `qew search TERM...` finds approved work offline by id, title and label.
 

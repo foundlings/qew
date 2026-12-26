@@ -13,7 +13,7 @@ import secrets
 from typing import Any
 from collections.abc import Callable, Iterable
 
-from qew import claim_authority, ledger_config
+from qew import claim_authority
 from qew.forge import Forge, ForgeError
 from qew.ledger_config import Config, Mirror
 from qew.ledger_event import Event, State
@@ -48,10 +48,33 @@ def settled_refs(events: list[Event]) -> set[Any]:
     return {e.get("ref") for e in events if e.type in ("claim_confirmed", "claim_lost")}
 
 
+def _period(events: list[Event], before: str | None = None) -> str:
+    """The last claim reset, optionally as seen by a historical claim."""
+    return max((e.id for e in events if e.type in ("released", "reopened", "closed", "reverted")
+                and (before is None or e.id < before)), default="")
+
+
+def can_cancel_locally(config: Config, snapshot: Snapshot, item_id: str, owner: str, lane: str | None) -> bool:
+    """Only a sole, explicitly offline claim without a reservation at either end can skip the arbiter."""
+    folded = snapshot.folds[item_id]
+    if config.authority == "none" or folded.errors or folded.state != State.CLAIMED or folded.owner != owner:
+        return False
+    events = snapshot.events[item_id]
+    period = _period(events)
+    claims = [event for event in events if event.type == "claimed" and event.id > period]
+    if len(claims) != 1:
+        return False
+    claim = claims[0]
+    return (claim.get("provisional") is True and claim.get("unmirrored_primary") == config.authority
+            and claim.actor == owner and claim.get("lane", None) == lane and claim.id not in settled_refs(events)
+            and claim_authority.unmirrored(config, snapshot.ledger, item_id, snapshot))
+
+
 def _provisional_in(snapshot: Snapshot, item_id: str) -> list[Event]:
     """The provisional claims of one item still waiting for the arbiter."""
     events = snapshot.events[item_id]
     done = settled_refs(events)
+    period = _period(events)
     completed_under = {e.get("provisional_claim") for e in events if e.type == "completed"}
     folded = snapshot.folds[item_id]
     contested = {claim_id for claim_id, _ in folded.lost_claims}  # a rival's claim already sorts before it
@@ -60,7 +83,7 @@ def _provisional_in(snapshot: Snapshot, item_id: str) -> list[Event]:
         if event.type != "claimed" or not event.get("provisional") or event.id in done:
             continue
         holds = folded.state == State.CLAIMED and folded.owner == event.get("owner")
-        if holds or event.id in completed_under or event.id in contested:
+        if event.id in completed_under or (event.id > period and (holds or event.id in contested)):
             found.append(event)
     return found
 
@@ -96,7 +119,7 @@ def provisional_claim_of(snapshot: Snapshot, item_id: str, owner: str) -> str | 
 
 def _on_primary(config: Config, ledger: Ledger, build: Callable[[Mirror], Forge], item_id: str, event: Event) -> Settled:
     owner = event.get("owner")
-    mirror = next((m for m in config.mirrors if ledger_config.mirror_slug(m) == config.authority), None)
+    mirror = claim_authority.primary(config)
     record = claim_authority.issue_record(config, ledger, mirror, item_id)  # a task is reserved on the nearest mirrored ancestor's issue
     if mirror is None or record is None:
         return Settled(item_id, event.id, owner, Verdict.DEFERRED, reason="the primary has no issue for it yet")
@@ -119,7 +142,7 @@ def _rival(snapshot: Snapshot, item_id: str, event: Event) -> Event | None:
     events = sorted(snapshot.events[item_id], key=lambda e: e.id)
     lost = {e.get("ref") for e in events if e.type == "claim_lost"}
     confirmed = {e.get("ref") for e in events if e.type == "claim_confirmed"}
-    period = max((e.id for e in events if e.type in ("released", "reopened", "closed", "reverted") and e.id < event.id), default="")
+    period = _period(events, event.id)
     for rival in events:
         if rival.type != "claimed" or rival.id == event.id or rival.id in lost or rival.id <= period:
             continue

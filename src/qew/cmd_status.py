@@ -8,13 +8,12 @@ from datetime import UTC, datetime
 
 from qew import claim_reconcile, instants, uploads, ledger_config, ledger_conflicts, ledger_layout, pull_cursor, syncworker
 from qew.pacing import PaceState
-from qew.cmd_items import ledger_for
 from qew.cmd_sync import mirrors_with_boards, pending_by_target
 from qew.jsontypes import JsonObject
 from qew.ledger_config import Config, Mirror
 from qew.ledger_event import Event
 from qew.ledger_repo import ROUTINE_CONFLICT, LedgerRepo
-from qew.ledger_store import Ledger
+from qew.ledger_store import Ledger, ledger_for
 
 SHOWN_DIVERGENCES = 10
 

@@ -9,7 +9,7 @@ from pathlib import Path
 from collections.abc import Generator
 import re
 import tomllib
-from typing import cast
+from typing import Literal, cast
 from collections.abc import Iterable
 from urllib.parse import urlsplit
 
@@ -54,7 +54,7 @@ class Replication:
     fetch_interval_s: float = 60.0
     sync_retry_s: float = 10.0
     sync_budget_s: float = 20.0
-    forge_concurrency: int = 4  # forge writes in flight at once during a sync (1: one at a time)
+    forge_concurrency: int = 4  # concurrent forge writes or scoped issue reads (reads capped at four)
     divergences: str = "ledger"  # "ledger": sync undoes forge-side changes itself (the ledger is the truth); "report": they wait for accept or reject
     sync_limit: int = 300  # pending writes an unscoped `qew sync` makes before it asks for --all or a scope (0: no limit)
     forge_failure_limit: int = 5  # consecutive items failing on a 5xx or a lost connection before a sync stops the target
@@ -355,7 +355,9 @@ def _ledger_from_environment(start: Path | None) -> Path | None:
     return None
 
 
-SCHEMA_VERSIONS = (1, 2, 3, 4, 5, 6, 7, 8, 9)  # schema 4 to 9 work as declared; `qew migrate-layout` moves any older one (or a flat 4 to 7) to 9; a schema 8 ledger runs in compat mode (no pull request links)
+ACCEPTANCE_SCHEMA = 10  # explicit pilot only. Init and default migration stay at CURRENT_SCHEMA.
+type Acceptance = Literal["advisory", "required"]
+SCHEMA_VERSIONS = (1, 2, 3, 4, 5, 6, 7, 8, 9, ACCEPTANCE_SCHEMA)
 WORKABLE_SCHEMA = 4  # a schema 4 ledger works unchanged: 5 only adds the optional `fields` header key, which waits for the migration
 CURRENT_SCHEMA = 9  # pull request link declarations are event files under prs/ (9); events, items, mirrors and baselines live under a shard of the item id (8); items live at items/<ID>/item.md (3), completed items carry their proof in the header (4), items carry named fields (5), a git ledger has core.untrackedCache set (6), the forge-synced baselines are committed under baselines/ (7); 1 and 2 kept items/<ID>.md
 _old_layout_allowed = False
@@ -372,35 +374,56 @@ def old_layout_allowed(allowed: bool) -> Generator[None]:
         _old_layout_allowed = previous
 
 
-def ledger_schema(ledger: Path) -> int:
-    """The ledger's declared schema_version (1 when the file or the key is missing)."""
+def _declaration(ledger: Path) -> dict[str, object]:
     try:
-        data = tomllib.loads((ledger / LEDGER_FILE).read_text(encoding="utf-8"))
+        return tomllib.loads((ledger / LEDGER_FILE).read_text(encoding="utf-8"))
     except FileNotFoundError:
-        return 1
+        return {}
     except (OSError, UnicodeError, tomllib.TOMLDecodeError) as error:
         raise QewError(f"{ledger / LEDGER_FILE}: {error}", 1) from None
-    version = data.get("schema_version", 1)
-    return version if type(version) is int else 1
+
+
+def _policy(data: dict[str, object]) -> Acceptance | None:
+    if data.get("schema_version") != ACCEPTANCE_SCHEMA:
+        if "acceptance" in data:
+            raise QewError("acceptance needs schema_version 10 in qew-ledger.toml", 2)
+        return None
+    policy = data.get("acceptance")
+    if policy == "advisory":
+        return "advisory"
+    if policy == "required":
+        return "required"
+    raise QewError('schema_version 10 requires acceptance = "advisory" or "required" in qew-ledger.toml', 2)
+
+
+def acceptance(ledger: Path) -> Acceptance | None:
+    """The policy follows the ledger across clones, including changes fetched under the write lock."""
+    return _policy(_declaration(ledger))
+
+
+def ledger_schema(ledger: Path) -> int:
+    """The ledger's declared schema_version (1 when the file or the key is missing)."""
+    version = _declaration(ledger).get("schema_version", 1)
+    if type(version) is not int:
+        raise QewError(f"{ledger / LEDGER_FILE}: schema_version must be an integer", 2)
+    return version
 
 
 def is_sharded(ledger: Path) -> bool:
-    """Whether the ledger declares schema 8: item directories under a shard of the id (see ledger_layout)."""
+    """Whether the ledger declares schema 8 or newer."""
     return ledger_layout.is_sharded(ledger_schema(ledger))
 
 
 def _ledger_prefix(ledger: Path) -> str:
     """The ledger's optional display prefix; item IDs do not carry it."""
-    try:
-        data = tomllib.loads((ledger / LEDGER_FILE).read_text(encoding="utf-8"))
-    except FileNotFoundError:
-        return ""
-    except (OSError, UnicodeError, tomllib.TOMLDecodeError) as error:
-        raise QewError(f"{ledger / LEDGER_FILE}: {error}", 1) from None
+    data = _declaration(ledger)
+    if not data and not (ledger / LEDGER_FILE).exists():
+        return ""  # init has no declaration yet
     version = data.get("schema_version", 1)
-    if version not in SCHEMA_VERSIONS or isinstance(version, bool):
+    if type(version) is not int or version not in SCHEMA_VERSIONS:
         raise QewError(f"{ledger / LEDGER_FILE}: schema_version {version!r} is not supported by this qew "
                        f"({', '.join(map(str, SCHEMA_VERSIONS))}); upgrade qew: in a qew checkout, `git pull` (or fetch the newest tag), then `sh scripts/install.sh`", 2)
+    _policy(data)
     if version < WORKABLE_SCHEMA and not _old_layout_allowed:
         raise QewError(f"{ledger / LEDGER_FILE}: schema_version {version} is an older layout; run `qew migrate-layout` once to move "
                        f"it straight to schema_version {CURRENT_SCHEMA} (each item in items/ID/item.md, completed items with their evidence in the header)", 2)

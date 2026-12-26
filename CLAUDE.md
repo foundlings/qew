@@ -29,6 +29,9 @@ Qew is a small Python CLI managing offline-first, file-based work ledgers and mi
 - Agents file work straight into the queue: `qew create` is Ready, or Backlog while it has unmet needs, and records
   the creator (author, `filed_by`, `--discovered-from`). A draft exists only when a human asks for one (`--draft`);
   only a human's words release it: `qew draft approve ... --quote "Name: 'their words'"`.
+- Run `qew plan review` before filing. Give goals a review point and finishable work a boundary and observable checks.
+  On schema 10, review stored terms, `qew start ID --reviewed REV`, then record actuals with `qew evidence ID --change JJID --pass-check 1 TEXT`.
+  Resume with `qew show ID`. File discoveries separately. Add a need only when a check depends on it.
 - jj is the VCS (colocated): `jj new`, `jj describe`, `jj bookmark set`, `jj git push --bookmark`. Never squash
   RED/GREEN history; merge a moved base instead of rebasing a long stack.
 

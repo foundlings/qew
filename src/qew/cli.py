@@ -9,10 +9,9 @@ from pathlib import Path
 from types import ModuleType
 from collections.abc import Sequence
 
-from qew import __version__, ledger_store, body_sections, ledger_fields, evidence_resolve, code_prose, editor, outcome, replication, cmd_draft, cmd_items, ledger_check, ledger_config, plan_apply, plan_file
+from qew import __version__, ledger_store, ledger_fields, evidence_resolve, code_prose, editor, outcome, replication, cmd_draft, ledger_check, ledger_config, plan_apply, plan_input
 from qew.command_modules import COMMAND_MODULE, CORE_COMMANDS
 from qew.errors import NotFound, QewError
-from qew.ledger_item import title_is_one_line
 
 
 EPILOG = """Commands by workflow:
@@ -27,7 +26,7 @@ Read
   qew progress    percent done from roots and selected relationships
   qew board       the offline kanban: seven status columns
   qew triage      review drafts and items missing fields
-  qew plan        status: roll up an epic's children
+  qew plan        review or amend terms, or show an epic's status
   qew check       validate the ledger
   qew inbox       one person's waiting drafts and assigned work
   qew export      write items as Markdown files or JSON
@@ -145,26 +144,8 @@ def _parser(modules: Sequence[str] = _MODULES) -> argparse.ArgumentParser:
     init.add_argument("--ledger", help="path to the ledger checkout, relative to the repo root")
 
     create = commands.add_parser("create", help="file an item into the queue (Ready, or Backlog while it has unmet needs); a draft only with --draft")
-    create.add_argument("--kind", choices=["epic", "issue", "task"], default="issue", help="item kind")
-    create.add_argument("--title", help="short imperative title")
-    create.add_argument("--parent", help="parent item")
-    create.add_argument("--key", help="idempotency key (one word): a retry with the same key and content returns the first item")
-    create.add_argument("--needs", nargs="*", default=[], help="items this one is blocked by")
-    create.add_argument("--label", action="append", default=[], help="label, repeatable")
-    create.add_argument("--field", action="append", default=[], metavar="NAME=VALUE", help="a field, repeatable (a repeated NAME holds several values)")
-    create.add_argument("--priority", type=int, default=2, help="lower is sooner")
-    create.add_argument("--body", help="Markdown body")
-    create.add_argument("--body-file", help="read the body from a file, or - for stdin")
-    create.add_argument("--edit", action="store_true", help="write the body in $VISUAL or $EDITOR")
-    create.add_argument("--where", help="structured body: where the work happens")
-    create.add_argument("--problem", help="structured body: the problem (not with --goal)")
-    create.add_argument("--goal", help="structured body: the goal (not with --problem)")
-    create.add_argument("--fix", help="structured body: the fix (not with --approach)")
-    create.add_argument("--approach", help="structured body: the approach (not with --fix)")
-    create.add_argument("--done-when", help="structured body: what done looks like")
-    create.add_argument("--discovered-from", metavar="ITEM", help="the item this one was found while working on (not a dependency)")
+    plan_input.register(create)
     create.add_argument("--quote", help="a human's words, \"Name: 'their words'\"; releases the item")
-    create.add_argument("--from-file", help="a plan: JSON Lines, one object or an array of items, or - for stdin")
     create.add_argument("--draft", action="store_true", help="file as a draft a human asked for, released only by `qew draft approve --quote` (refuses --quote and approved lines)")
     create.add_argument("--dry-run", action="store_true", help="validate and print the operations without writing")
     create.add_argument("--json", action="store_true", help="machine-readable output")
@@ -225,42 +206,6 @@ def _parser(modules: Sequence[str] = _MODULES) -> argparse.ArgumentParser:
     return parser
 
 
-def _plan(arguments: argparse.Namespace) -> plan_file.Plan:
-    if arguments.key is not None and arguments.from_file:
-        raise QewError("--key names one item; a plan file has its own `ref` per entry", 2)
-    if arguments.from_file:
-        return plan_file.parse(plan_file.read_bytes(arguments.from_file), os.path.basename(arguments.from_file))
-    if not arguments.title:
-        raise QewError("--title is required", 2)
-    if not title_is_one_line(arguments.title):
-        raise QewError("--title: title must be one line", 2)
-    body = arguments.body
-    structured = body_sections.compose(arguments)
-    sources = [bool(arguments.body is not None), bool(arguments.body_file), arguments.edit, structured is not None]
-    if sum(sources) > 1:
-        raise QewError("use only one of --body, --body-file, --edit and the structured flags", 2)
-    if arguments.body_file:
-        body = sys.stdin.read() if arguments.body_file == "-" else editor.read_body_file(arguments.body_file)
-    if arguments.edit:
-        body = editor.edit_body()
-    if structured is not None:
-        body = structured
-    return plan_file.single(
-        {
-            "kind": arguments.kind,
-            "title": arguments.title,
-            "parent": arguments.parent,
-            "needs": arguments.needs,
-            "labels": arguments.label,
-            **({"fields": ledger_fields.parse_pairs(arguments.field)} if arguments.field else {}),
-            "priority": arguments.priority,
-            "body": body or "",
-            **({"discovered_from": arguments.discovered_from} if arguments.discovered_from else {}),
-        },
-        arguments.key,
-    )
-
-
 def _read(path: str) -> str:
     if os.path.islink(path):
         raise QewError(f"{path} is a symlink; name the real file", 2)
@@ -276,12 +221,15 @@ def _run(arguments: argparse.Namespace) -> None:
     for plugin in _plugins(_wanted_modules([arguments.command])):
         if plugin.run(arguments):
             return
+    if command in ("init", "set"):
+        from qew import cmd_items
+
     if command == "init":
         print(cmd_items.init(arguments.ledger))
         return
     config = ledger_config.load()
     if command == "create":
-        plan = _plan(arguments)
+        plan = plan_input.read(arguments)
         code_prose.warn(str(entry.spec.get("body", "")) for entry in plan.entries)
         lines = plan_apply.apply(
             config, plan, arguments.quote, arguments.draft, arguments.import_events,
@@ -331,7 +279,7 @@ def _run(arguments: argparse.Namespace) -> None:
             print("\n".join(f"{i} {k}: {o} -> {n}" if k != "body" else f"{i} body changed" for i, k, o, n in changed)
                   or f"{' '.join(arguments.items)} unchanged")
     elif command == "check":
-        ledger = cmd_items.ledger_for(config)
+        ledger = ledger_store.ledger_for(config)
         if arguments.stale_claims:
             from qew import stale_claim_report
 
@@ -369,6 +317,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     arguments.json = outcome.wants_json(arguments)
     try:
         from qew import forge_calls, remote_options
+
+        if arguments.command == "create" or getattr(arguments, "plan_command", "") == "review":
+            plan_input.check_source(arguments)
 
         forge_calls.account(" ".join(part for part in (arguments.command, next((v for k, v in vars(arguments).items() if k.endswith("_command") and isinstance(v, str)), "")) if part))
 

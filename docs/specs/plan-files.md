@@ -17,7 +17,11 @@ or entry (array).
 ## Fields
 `title` (required, one line), `kind` (`epic`, `issue` default, `task`), `parent`, `needs` (list), `labels`
 (list), `fields` (object of `NAME: value-or-list`), `priority` (non-negative integer, default 2), `body`, `ref`, `id`, `created`, `quote`, `approved`,
-`events`. Any other field is refused. Names follow the item header keys.
+`events`, `discovered_from`, `comments` and `attachments`. On schema 10 and in `plan review`, use
+`problem` or `goal` for intent with `scope: goal` and `review_point`, or `scope: finishable` with `where`
+and `done_when`. Supply a single sentence including the expected result or an ordered list of
+`{"check":"Count A at R","expect":"Two hits"}` objects. Use `exception` alone with a reason to capture an
+unplanned report. Unknown fields are refused.
 
 - `ref` names an entry; `@ref` in `parent` or `needs` points at it, in any order. An entry without a `ref` is
   `line-N`. Keys are unique: a `ref` equal to another entry's key is refused. Other references are item ids or

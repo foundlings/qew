@@ -1,21 +1,22 @@
 """`qew export` writes items as Markdown files or JSON; `qew import DIR` reads such a tree back.
 
-The tree is `DIR/items/<ID>.md` (the ledger's own item files) plus `DIR/events.json`, a summary that
+The tree is `DIR/items/<ID>/item.md` (the ledger's own item files) plus `DIR/events.json`, a summary that
 import ignores. Import is mechanical: header-only parse, every file validated before the first write.
 """
 
 import argparse
+import heapq
 import json
 from pathlib import Path
 
-from qew import cmd_items, cmd_read, graph_rules, ledger_config, ledger_fields, ledger_graph, ledger_labels, untrusted_text
+from qew import cmd_read, graph_rules, ledger_config, ledger_fields, ledger_graph, ledger_labels, plan_file, plan_history, plan_policy, plan_terms, untrusted_text
 from qew.errors import QewError
 from qew.jsontypes import JsonObject
 from qew.ledger_aliases import ITEM_FILE
 from qew.ledger_config import Config
 from qew.ledger_ids import sort_key, valid_id
 from qew.ledger_item import Item, check_header_values, parse_item, render_item
-from qew.ledger_store import Snapshot
+from qew.ledger_store import Snapshot, ledger_for
 from qew.requester import require_quote
 
 MAX_FILE_BYTES = 1024 * 1024
@@ -24,7 +25,7 @@ USAGE = "export needs a directory or --json, not both and not neither"
 
 def register(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
     export = commands.add_parser("export", help="write every item as Markdown files in a new directory, or as JSON")
-    export.add_argument("directory", nargs="?", help="new or empty directory for items/ID.md files and events.json")
+    export.add_argument("directory", nargs="?", help="new or empty directory for items/ID/item.md files and events.json")
     export.add_argument("--json", action="store_true", help="print the items as the JSON array `create --from-file` accepts")
 
 
@@ -64,17 +65,41 @@ def as_specs(snapshot: Snapshot) -> list[JsonObject]:
 
     Parent and need edges can point opposite ways (an epic that needs its own child) without being a cycle of either
     kind, and import creates every item before applying edges: when no item is free, the smallest id goes next."""
-    remaining = {i: {*snapshot.items[i].needs, *([snapshot.items[i].parent] if snapshot.items[i].parent else [])}
-                 for i in snapshot.items}
-    ordered: list[str] = []
-    while remaining:
-        free = sorted((i for i, deps in remaining.items() if not deps), key=sort_key)
-        chosen = free[0] if free else min(remaining, key=sort_key)
-        ordered.append(chosen)
-        del remaining[chosen]
-        for deps in remaining.values():
-            deps.discard(chosen)
-    return [_spec(snapshot.items[i]) for i in ordered]
+    ids = sorted(snapshot.items, key=sort_key)
+    ranks = {item_id: rank for rank, item_id in enumerate(ids)}
+    waiting: dict[str, int] = {}
+    dependents: dict[str, list[str]] = {}
+    free: list[int] = []
+    for item_id in ids:
+        item = snapshot.items[item_id]
+        dependencies = {item.parent, *item.needs} - {""}
+        waiting[item_id] = len(dependencies)
+        for dependency in dependencies:
+            dependents.setdefault(dependency, []).append(item_id)
+        if not dependencies:
+            free.append(ranks[item_id])  # already in heap order
+
+    fallback = iter(ids)
+    ordered: list[JsonObject] = []
+    while waiting:
+        chosen = ids[heapq.heappop(free)] if free else next(key for key in fallback if key in waiting)
+        ordered.append({**_spec(snapshot.items[chosen]), **_proposal(snapshot, chosen)})
+        del waiting[chosen]
+        for dependent in dependents.get(chosen, ()):
+            if dependent in waiting:
+                waiting[dependent] -= 1
+                if not waiting[dependent]:
+                    heapq.heappush(free, ranks[dependent])
+    return ordered
+
+
+def _proposal(snapshot: Snapshot, item_id: str) -> dict[str, object]:
+    if snapshot.ledger.schema < ledger_config.ACCEPTANCE_SCHEMA:
+        return {}
+    current = plan_history.current(snapshot.events[item_id])
+    if current.conflict:
+        raise QewError(f"{item_id}: resolve competing plan revisions before export", 2)
+    return plan_terms.proposal(current.terms) if current.terms else {}
 
 
 def _spec(item: Item) -> JsonObject:
@@ -84,6 +109,7 @@ def _spec(item: Item) -> JsonObject:
         "title": item.title,
         "parent": item.parent,
         "needs": list(item.needs),
+        **({"discovered_from": item.discovered_from} if item.discovered_from else {}),
         "labels": list(item.labels),
         **({"fields": ledger_fields.as_dict(item.fields)} if item.fields else {}),
         "priority": item.priority,
@@ -101,13 +127,17 @@ def write_tree(snapshot: Snapshot, directory: Path) -> int:
     for item_id in ids:
         if not valid_id(item_id):
             raise QewError(f"`{item_id}` is not a valid id", 1)
+    proposals = {i: _proposal(snapshot, i) for i in ids}
     summary = {
         item_id: [{"type": e.type, "at": e.at, "actor": e.actor} for e in snapshot.events[item_id]] for item_id in ids
     }
     try:
         (directory / "items").mkdir(parents=True)
         for item_id in ids:
-            (directory / "items" / item_id).mkdir()
+            folder = directory / "items" / item_id
+            folder.mkdir()
+            if proposals[item_id]:
+                (folder / "proposal.json").write_text(json.dumps(proposals[item_id], indent=2) + "\n", encoding="utf-8")
             (directory / "items" / item_id / ITEM_FILE).write_text(render_item(snapshot.items[item_id]), encoding="utf-8")
         (directory / "events.json").write_text(json.dumps(summary, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     except OSError as error:
@@ -118,9 +148,10 @@ def write_tree(snapshot: Snapshot, directory: Path) -> int:
 def import_directory(config: Config, directory: str, quote: str | None) -> list[str]:
     """Read DIR/items/ID/item.md into the ledger as drafts (approved with a human's quote), ids kept; the exported tree is a transfer of someone else's work, so without a quote it stays a draft."""
     verified = require_quote(quote) if quote is not None else None
-    ledger = cmd_items.ledger_for(config)
+    ledger = ledger_for(config)
     parsed = _read_tree(Path(directory))
-    existing = ledger.snapshot().items
+    snapshot = ledger.snapshot()
+    existing = snapshot.items
     taken = {i.lower() for i in existing}
     for item in parsed.values():
         if item.id.lower() in taken:
@@ -131,14 +162,31 @@ def import_directory(config: Config, directory: str, quote: str | None) -> list[
             if reference not in combined:
                 raise QewError(f"{name}.md: refers to unknown item {reference}", 2)
     graph_rules.validate_edges(combined, [item.id for item in parsed.values()])
+    mode = plan_policy.policy(ledger)
+    proposals: dict[str, plan_terms.Terms | None] = {}
+    for name in parsed:
+        path = Path(directory) / "items" / name / "proposal.json"
+        if not path.exists() and not path.is_symlink():
+            proposals[name] = plan_policy.imported(ledger).get("terms")
+            continue
+        try:
+            raw: object = json.loads(plan_file.read_bytes(str(path)))
+        except ValueError as error:
+            raise QewError(f"{path}: invalid JSON ({error})", 2) from None
+        if not isinstance(raw, dict) or not raw or raw.keys() - set(plan_terms.FIELDS):
+            raise QewError(f"{path}: expected acceptance terms only", 2)
+        proposals[name] = plan_policy.intake(raw, mode, name)
+    plan_policy.check_needs(snapshot, {item.id: item.needs for item in parsed.values()}, proposals)
     lines = []
     for item_id in sorted(parsed, key=sort_key):
         item = parsed[item_id]
-        ledger.write_item(item)
+        terms = proposals[item_id]
+        extra: plan_policy.Initial = {"terms": terms} if terms is not None else {}
         if verified:
-            ledger.append_event(item.id, "approved", quote=verified)
+            ledger.append_event(item.id, "approved", quote=verified, **extra)
         else:
-            ledger.append_event(item.id, "drafted")
+            ledger.append_event(item.id, "drafted", **extra)
+        ledger.write_item(item)
         lines.append(f"{item.id} {'approved' if verified else 'draft'} {untrusted_text.show(item.title).text}")
     return lines
 

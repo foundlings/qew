@@ -36,6 +36,7 @@ _RULES: dict[str, tuple[tuple[str, ...], tuple[State, ...] | None]] = {
     "reverted": (("reason", "quote"), (State.APPROVED,)),
     "claimed": (("owner",), (State.APPROVED,)),
     "released": ((), (State.CLAIMED,)),
+    "observation": (("revision",), (State.CLAIMED,)),
     "evidence": (("vcs", "repo"), (State.APPROVED, State.CLAIMED, State.COMPLETED)),  # after completion: recovered proof for a historical completion
     "evidence_retracted": (("vcs", "repo", "change_id", "reason"), (State.APPROVED, State.CLAIMED)),
     "completed": ((), (State.CLAIMED,)),  # also from approved when delivered elsewhere or by its children
@@ -65,6 +66,7 @@ _RULES: dict[str, tuple[tuple[str, ...], tuple[State, ...] | None]] = {
     "claim_confirmed": (("ref",), tuple(State)),
     "claim_lost": (("ref",), tuple(State)),
     "edge": (("op", "need"), tuple(State)),
+    "plan_amended": (("reason", "terms"), tuple(State)),
     # Item attachments (docs/specs/ledger.md, Attachments): names mapped to immutable content-addressed files.
     "attached": (("path", "hash", "blob"), tuple(State)),
     "detached": (("path",), tuple(State)),
@@ -171,6 +173,9 @@ def parse_event(event_id: str, text: str, where: str = "event") -> Event:
             raise QewError(f"{where}: evidence retraction needs a non-empty reason", 1)
     if "via" in value and (not isinstance(value["via"], str) or not valid_actor(value["via"])):
         raise QewError(f"{where}: `via` (the tool that wrote the event) must be one word without spaces or commas", 1)
+    if kind == "observation":
+        from qew import observation_fields
+        observation_fields.validate(value, where)
     _check_optional_fields(kind, value, where)
     data = {key: item for key, item in value.items() if key not in ("type", "at", "actor")}
     return Event(event_id, kind, value["at"], value["actor"], data)
@@ -190,10 +195,14 @@ def _check_optional_fields(kind: str, value: dict[str, Any], where: str) -> None
     if kind == "claimed":
         if "provisional" in value and value["provisional"] is not True:
             raise QewError(f"{where}: claim `provisional` must be true when present", 1)
+        if "unmirrored_primary" in value:
+            text("unmirrored_primary")
+            if not value.get("provisional"):
+                raise QewError(f"{where}: only a provisional claim can name an unmirrored primary", 1)
         for key in ("lane", "workspace", "kind"):
             if key in value and not isinstance(value[key], str):
                 raise QewError(f"{where}: claim `{key}` must be text", 1)
-        for key in ("needs_on", "staged_needs"):
+        for key in ("needs_on", "staged_needs", "reviewed"):
             text(key)
         if ("needs_on" in value) != ("staged_needs" in value):
             raise QewError(f"{where}: a staged claim carries both `needs_on` and `staged_needs`", 1)
@@ -336,7 +345,7 @@ def fold(events: list[Event]) -> Folded:
                 "kind": event.get("kind") or "compute",
                 "lane": event.get("lane") or None,
                 "workspace": event.get("workspace") or None,
-                **{key: str(event.get(key)) for key in ("needs_on", "staged_needs") if event.get(key)},  # only a staged claim carries them
+                **{key: str(event.get(key)) for key in ("needs_on", "staged_needs", "reviewed") if event.get(key)},  # only a staged claim carries them
             }
         elif event.type in ("released", "reverted", "reopened", "closed"):
             owner = ""

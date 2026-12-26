@@ -59,6 +59,8 @@ def after_settle(callback: Callable[[], None]) -> None:
 def verb_for(arguments: argparse.Namespace) -> str | None:
     """The commit verb of a ledger-writing command, or None for reads and non-ledger commands."""
     command: str = arguments.command
+    if command == "plan" and arguments.plan_command == "amend":
+        return "amend"
     if command == "push":
         return "sync"  # the same session, lock and commit as a sync
     if command == "sync":
@@ -189,6 +191,11 @@ _HOLDING = False  # this process runs inside a write session that holds the ledg
 
 @contextmanager
 def session(arguments: argparse.Namespace) -> Generator[None]:
+    if getattr(arguments, "plan_command", "") == "review":
+        # A review is strictly local, even a lookup miss must not pull or flush pending uploads.
+        ledger_store.MISS_HOOK = None
+        yield
+        return
     verb = verb_for(arguments)
     with code_vcs.remembering() if verb in ("evidence", "complete") else contextlib.nullcontext():
         if verb in ("evidence", "complete"):
@@ -207,9 +214,7 @@ def _resolve_before_the_lock(arguments: argparse.Namespace, verb: str) -> None:
         changes: list[str] = list(getattr(arguments, "change", None) or [])
         reference = getattr(arguments, "item", None)
         if verb == "complete" and reference and not getattr(arguments, "manifest", None):
-            from qew.cmd_items import ledger_for
-
-            snapshot = ledger_for(config).snapshot()
+            snapshot = ledger_store.ledger_for(config).snapshot()
             item_id = snapshot.ledger.resolve(reference, list(snapshot.items))
             changes = [change for event in snapshot.folds[item_id].evidence for change in event.get("change_ids")]
         code_vcs.repository_url(config.root)  # recorded on every evidence event

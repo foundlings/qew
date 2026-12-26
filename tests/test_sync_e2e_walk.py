@@ -10,6 +10,7 @@ import unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "src"))
 
+from tests import fake_github
 from tests.fake_forgejo import TOKEN, FakeForgejo
 from tests.ledger_harness import QUOTE, World, git
 
@@ -43,6 +44,28 @@ class SyncE2eWalk(unittest.TestCase):
         self.assertEqual(self.fake.issues[1]["title"], "Ship it now")
         self.assertIn("P2", self.fake.issue_labels(1))
         self.assertNotIn("qew:draft", self.fake.issue_labels(1))
+
+    def test_failed_scoped_read_preserves_the_unseen_edit_until_retry(self) -> None:
+        """A failed issue GET cannot authorize overwriting an unseen change."""
+        fake = fake_github.FakeGitHub().start()
+        self.addCleanup(fake.stop)
+        w = World(f'[[mirror]]\nforge = "github"\nrepo = "{fake.repo_url}"\napi = "{fake.api}"\nforge_retries = 0\n', schema="9")
+        self.addCleanup(w.close)
+        env = {"GITHUB_TOKEN": fake_github.TOKEN, "QEW_NO_GH_TOKEN": "1"}
+        item = w.create("--title", "original")
+        self.assertEqual(w.run("sync", "--all", env=env).returncode, 0)
+        fake.issues[1]["title"] = "unseen"
+        self.assertEqual(w.run("set", item, "--title", "edited locally").returncode, 0)
+        fake.requests.clear()
+        fake.fail_next(503, "/issues/1")
+        result = w.run("sync", "--item", item, env=env)
+        self.assertIn("pull failed", result.stdout)
+        self.assertEqual(fake.issues[1]["title"], "unseen", result.stdout)
+        self.assertEqual(result.returncode, 1)
+        self.assertEqual([method for method, _, _ in fake.requests], ["GET"])
+        retry = w.run("sync", "--item", item, env=env)
+        self.assertEqual(retry.returncode, 0, retry.stderr)
+        self.assertEqual(fake.issues[1]["title"], "edited locally")
 
     def test_a_down_forge_fails_loudly_leaves_no_mirror_and_never_blocks_offline_work(self) -> None:
         w = self.world

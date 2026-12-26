@@ -11,14 +11,14 @@ import os
 import stat
 import sys
 
-from qew import ledger_fields
+from qew import ledger_fields, plan_terms
 from qew.errors import QewError
 from qew.jsontypes import JsonObject
 from qew.ledger_item import title_is_one_line
 
 KINDS = ("epic", "issue", "task")
 # `events` is validated by the importer, `quote` and `approved` by the release rule.
-FIELDS = ("kind", "title", "parent", "needs", "labels", "fields", "priority", "body", "ref", "id", "created", "events", "quote", "approved", "discovered_from", "attachments", "comments")
+FIELDS = ("kind", "title", "parent", "needs", "labels", "fields", "priority", "body", "ref", "id", "created", "events", "quote", "approved", "discovered_from", "attachments", "comments") + plan_terms.FIELDS
 
 
 @dataclass(frozen=True)
@@ -148,8 +148,7 @@ def _checked(value: JsonObject, label: str) -> JsonObject:
 
 
 def _references(spec: JsonObject) -> list[str]:
-    parent = spec.get("parent")
-    return list(spec.get("needs", [])) + ([parent] if parent else [])
+    return [*spec.get("needs", []), *(spec[key] for key in ("parent", "discovered_from") if spec.get(key))]
 
 
 KEY_SOURCE = "--key"
@@ -158,6 +157,9 @@ KEY_SOURCE = "--key"
 def single(spec: JsonObject, key: str | None = None) -> Plan:
     """A one-entry plan for an item given on the command line; with a key, a retry of the same intent adopts the first run."""
     checked = _checked(spec, "entry 1")
+    for reference in _references(checked):
+        if reference.startswith("@"):
+            raise QewError(f"entry 1: `{reference}` requires a plan file", 2)
     digest = hashlib.sha256(json.dumps(checked, sort_keys=True).encode()).hexdigest()
     if key is None:
         return Plan((Entry(1, "entry 1", "line-1", checked),), digest, "-")

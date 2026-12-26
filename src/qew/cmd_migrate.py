@@ -6,17 +6,18 @@ import re
 from pathlib import Path
 
 from qew import evidence_backfill, evidence_resolve, id_migration, ledger_check, ledger_config, ledger_layout, ledger_repo, ledger_store
-from qew.cmd_items import ledger_for
 from qew.errors import QewError
 from qew.ledger_aliases import ITEM_FILE
-from qew.ledger_store import Ledger, actor
+from qew.ledger_store import Ledger, actor, ledger_for
 
 
 def register(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
     migrate = commands.add_parser("migrate-ids", help="rewrite letter, counter and imported ids to base35-time ids; old ids stay as aliases")
     migrate.add_argument("--to", required=True, choices=["base35-time"], help="the id mode to migrate to (only base35-time)")
     migrate.add_argument("--dry-run", action="store_true", help="list the items that would be migrated and write nothing")
-    layout = commands.add_parser("migrate-layout", help="move an older ledger straight to the latest layout: each item file into its own directory (items/ID/item.md)")
+    layout = commands.add_parser("migrate-layout", help="move to schema 9 by default, or opt in to the acceptance pilot")
+    layout.add_argument("--to", type=int, choices=[ledger_config.ACCEPTANCE_SCHEMA], help="explicit pilot schema, requires --acceptance")
+    layout.add_argument("--acceptance", choices=("advisory", "required"), help="planning policy for --to 10")
     layout.add_argument("--dry-run", action="store_true", help="report what would change and write nothing")
     layout.add_argument("--no-check", action="store_true", help="skip the structural `qew check` of the migrated ledger (minutes on a large one; the move only renames)")
 
@@ -62,7 +63,8 @@ def _shard(ledger: Ledger) -> int:
     return count
 
 
-def migrate_layout(config: ledger_config.Config, dry_run: bool, no_check: bool = False) -> str:
+def migrate_layout(config: ledger_config.Config, dry_run: bool, no_check: bool = False, *,
+                   to: int | None = None, acceptance: ledger_config.Acceptance | None = None) -> str:
     """Move the ledger straight to the latest layout: each items/<ID>.md becomes items/<ID>/item.md (same bytes), every
     completed item gets its evidence header from what its events recorded (re-resolved against the target), the item
     directories of items, events, mirrors and baselines move under two-character shards, and schema_version becomes the
@@ -71,7 +73,11 @@ def migrate_layout(config: ledger_config.Config, dry_run: bool, no_check: bool =
     it again."""
     ledger = ledger_for(config)
     current = ledger_config.ledger_schema(ledger.path)
-    latest = ledger_config.CURRENT_SCHEMA
+    if (to is None) != (acceptance is None):
+        raise QewError("use --to 10 and --acceptance advisory|required together", 2)
+    if acceptance and current == ledger_config.ACCEPTANCE_SCHEMA and ledger_config.acceptance(ledger.path) != acceptance:
+        raise QewError("this ledger already has a different acceptance policy", 2)
+    latest = to or max(current, ledger_config.CURRENT_SCHEMA)
     old = _old_item_files(ledger)
     if current >= latest and not old and not _flat_dirs(ledger):
         return f"already schema_version {current}: nothing to migrate"
@@ -82,6 +88,8 @@ def migrate_layout(config: ledger_config.Config, dry_run: bool, no_check: bool =
     resolve = evidence_resolve.resolver(config)
     if dry_run:
         text = f"would change schema_version {current} -> {latest}"
+        if acceptance:
+            text += f" with acceptance {acceptance}"
         if old:
             text += f": move {len(old)} item files to items/ID/{ITEM_FILE} (contents unchanged)"
         elif current < 4:
@@ -101,7 +109,11 @@ def migrate_layout(config: ledger_config.Config, dry_run: bool, no_check: bool =
     text = path.read_text(encoding="utf-8")
     declared = f"schema_version = {latest}"
     fixed = _VERSION_LINE.sub(lambda m: m.group(1) + str(latest), text, count=1) if _VERSION_LINE.search(text) else f"{declared}\n{text}"
+    if acceptance and current < ledger_config.ACCEPTANCE_SCHEMA:
+        fixed = f'acceptance = "{acceptance}"\n{fixed}'
     ledger_store.write_replacing(path, fixed)
+    if ledger_config.ledger_schema(ledger.path) != latest or (acceptance and ledger_config.acceptance(ledger.path) != acceptance):
+        raise QewError("the migrated ledger declaration did not read back as written", 1)
     filled: list[evidence_backfill.Filled] = []
     if current < 4:  # a step that moves files or fills headers waits for other logins' claims; 4 to 5 changes one line and keeps them all
         snapshot = ledger.snapshot()
@@ -122,7 +134,7 @@ def migrate_layout(config: ledger_config.Config, dry_run: bool, no_check: bool =
 
 def run(arguments: argparse.Namespace) -> bool:
     if arguments.command == "migrate-layout":
-        print(migrate_layout(ledger_config.load(), arguments.dry_run, arguments.no_check))
+        print(migrate_layout(ledger_config.load(), arguments.dry_run, arguments.no_check, to=arguments.to, acceptance=arguments.acceptance))
         return True
     if arguments.command != "migrate-ids":
         return False

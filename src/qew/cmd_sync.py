@@ -8,12 +8,11 @@ from datetime import datetime, timedelta
 from collections.abc import Callable, Sequence
 
 from qew import trace, claim_reconcile, cmd_divergence, forge_registry, instants, label_prune, ledger_check, ledger_config, replication, sync_plan, sync_scope, syncworker
-from qew.cmd_items import ledger_for
 from qew.cmd_read import limit_type
 from qew.errors import QewError
 from qew.forge import Forge, ForgeError
 from qew.ledger_config import Config, Mirror
-from qew.ledger_store import Ledger
+from qew.ledger_store import Ledger, ledger_for
 from qew.forge_pull import PullReport, pull_items, pull_target, wiped
 from qew.sync import Target, TargetReport, sync_target
 
@@ -161,6 +160,7 @@ def sync_command(config: Config, wanted: str | None, item: None | str | Sequence
         return plan(ledger, mirrors, items, build)
     lines = []
     failed = False
+    reconcile = wanted is None
     for mirror in mirrors:
         target = Target(mirror, ledger_config.mirror_slug(mirror), build(mirror), ledger_config.is_read_only(config, mirror))
         if not items:  # a scoped pass stays cheap: the next whole-target sync does this
@@ -168,17 +168,21 @@ def sync_command(config: Config, wanted: str | None, item: None | str | Sequence
                 ledger.commit_local_baselines(target.slug)  # sync state kept only locally by qew before 6.31 joins the ledger
         # forge-side edits first, so the push cannot overwrite them; an item sync reads only those items' issues
         with trace.phase("pull"):
-            pulled = (pull_items(ledger, target, _touched(ledger, items)) if items and not full
+            pulled = (pull_items(ledger, target, _touched(ledger, items), config.replication.forge_concurrency) if items and not full
                       else pull_target(ledger, target, full=full, clock=clock))
+        if pulled.failures or pulled.retry_after:
+            failed = True
+            if target.slug == config.authority:
+                reconcile = False  # a provisional claim would post to the same primary
+            if pulled.retry_after:
+                syncworker.set_backoff(pulled.retry_after)
+            stopped = "rate limited" if pulled.retry_after else "incomplete pull"
+            lines.extend(render(TargetReport(target.slug, stopped=stopped, retry_after=pulled.retry_after), pulled, clock))
+            continue
         if config.replication.divergences == "ledger":
             with trace.phase("settle divergences"):
                 if cmd_divergence.settle_automatically(config, target.slug, _touched(ledger, items) if items and not full else None):
                     ledger = ledger_for(config)  # the settling wrote events and mirror state: read them fresh
-        if pulled.retry_after:  # rate limited while reading: pushing would only hit the same wall
-            syncworker.set_backoff(pulled.retry_after)
-            failed = True
-            lines.append(f"{target.slug}: rate limited; retry after {_resume(pulled.retry_after, clock)}")
-            continue
         with trace.phase("push (sync_target)"):
             report = sync_target(ledger, target, config, items or None,
                                  deadline=None if budget_s is None else time.monotonic() + budget_s, tick=tick)
@@ -187,7 +191,7 @@ def sync_command(config: Config, wanted: str | None, item: None | str | Sequence
         failed = failed or bool(report.failures)
         lines.extend(render(report, pulled))
     with trace.phase("claim reconcile"):
-        settled = claim_reconcile.reconcile(config, ledger, build, items[0] if len(items) == 1 else None) if wanted is None else []
+        settled = claim_reconcile.reconcile(config, ledger, build, items[0] if len(items) == 1 else None) if reconcile else []
     lines.extend(s.line() for s in settled)
     output = "\n".join(lines)
     if failed:
@@ -204,7 +208,7 @@ def _touched(ledger: Ledger, items: Sequence[str]) -> list[str]:
     """The named items and the ones their change moves (dependents, parent epics)."""
     snapshot = ledger.snapshot()
     chosen = [ledger.resolve(one, list(snapshot.items)) for one in items]
-    return sorted({*chosen, *(i for one in chosen for i in sync_plan.moved_by(snapshot, one))})
+    return sorted(sync_plan.touched(snapshot, chosen))
 
 
 def pending_by_target(ledger: Ledger, mirrors: list[Mirror], only: None | str | Sequence[str] = None) -> dict[str, list[tuple[str, str]]]:

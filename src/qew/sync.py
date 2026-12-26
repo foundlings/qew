@@ -58,33 +58,63 @@ class TargetReport:
     retry_after: float = 0.0  # seconds the forge asked to wait (rate limit), 0 when it named none
 
 
+def _scoped_items(snapshot: Snapshot, slug: str, ids: list[str], chosen: set[str]) -> tuple[list[str], dict[str, int]]:
+    """Refresh mirrored cards that move. Other references supply numbers only, including links to remove."""
+    selected = set(ids)
+    affected = sync_plan.touched(snapshot, chosen) & selected
+    numbers: dict[str, int] = {}
+    references: set[str] = set()
+    for item_id in affected:
+        record = _read_mirror(snapshot.ledger, item_id, slug)
+        if record:
+            numbers[item_id] = record["number"]
+            references.update(record.get("linked", ()))
+        elif item_id not in chosen:
+            continue
+        item = snapshot.items[item_id]
+        references.update(item.needs)
+        if item.parent:
+            references.add(item.parent)
+    refresh = chosen | numbers.keys()
+    for item_id in (references & selected) - affected:
+        record = _read_mirror(snapshot.ledger, item_id, slug)
+        if record:
+            numbers[item_id] = record["number"]
+    return [item_id for item_id in ids if item_id in refresh], numbers
+
+
 def sync_target(ledger: Ledger, target: Target, config: Config, only: None | str | Sequence[str] = None,
                 deadline: float | None = None, tick: Callable[[], None] | None = None) -> TargetReport:
     snapshot = ledger.snapshot()
     report = TargetReport(target.slug)
     target = replace(target, attachment_link=_attachment_link(ledger, target, config))
     assignees = {str(k): str(v) for k, v in dict(cast(Mapping[str, object], target.mirror.options.get("assignees", {}))).items()}
-    ids = sync_plan.topological(snapshot, sync_plan.selected(snapshot, target.mirror.select))
     wanted = [only] if isinstance(only, str) else list(only or ())
-    # an item this mirror's `select` leaves out has nothing to sync here
-    chosen = [one for one in (ledger.resolve(w, list(snapshot.items)) for w in wanted) if one in ids] if wanted else None
-    numbers: dict[str, int] = {}
-    for item_id in ids:
-        record = _read_mirror(ledger, item_id, target.slug)
-        if record:
-            numbers[item_id] = record["number"]
+    edges = snapshot.edges() if wanted else None
+    if edges is not None:
+        ids = sync_plan.topological_by(sync_plan.selected_nodes(edges.nodes, target.mirror.select),
+                                       lambda key: (*edges.nodes[key].needs, edges.nodes[key].parent))
+    else:
+        ids = sync_plan.topological(snapshot, sync_plan.selected(snapshot, target.mirror.select))
+    if wanted:
+        names = list(snapshot.items)
+        chosen = {ledger.resolve(one, names) for one in wanted}.intersection(ids)
+        todo, numbers = _scoped_items(snapshot, target.slug, ids, chosen)
+    else:
+        todo = ids
+        numbers = {key: record["number"] for key in ids if (record := _read_mirror(ledger, key, target.slug))}
     # a targeted sync reuses the board `project ensure` recorded and reads cards one by one: its cost follows the
     # items it touches, never the size of the board
-    board = (_recorded_board(ledger, target) if chosen is not None else None) or (_board(target, report) if target.mirror.project is not None else None)
+    board = (_recorded_board(ledger, target) if wanted else None) or (_board(target, report) if target.mirror.project is not None else None)
     if report.stopped:
         return report
     cached_layout = ledger.read_board_layout(target.slug) if board is not None else None
-    if board is not None and cached_layout is not None and chosen is not None:
+    if board is not None and cached_layout is not None and wanted:
         target.forge.adopt_board_layout(board, cached_layout)
-    placements = _listing(target, report, board) if board is not None and chosen is None else None
+    placements = _listing(target, report, board) if board is not None and not wanted else None
     if report.stopped:
         return report  # `_listing` sets it
-    if board is not None and chosen is None and isinstance(target.mirror.options.get("project_fields"), dict):
+    if board is not None and not wanted and isinstance(target.mirror.options.get("project_fields"), dict):
         try:
             target = replace(target, card_fields={n: dict(v) for n, v in target.forge.read_board_fields(board).items()})
         except Unsupported as error:
@@ -93,14 +123,11 @@ def sync_target(ledger: Ledger, target: Target, config: Config, only: None | str
             report.failures.append(f"board fields: {error.detail}")
             _stop(report, error)
             return report
-    # a targeted sync also refreshes the mirrored items whose card the change moves (dependents, parent epics)
-    refresh = {*chosen, *(i for one in chosen for i in sync_plan.moved_by(snapshot, one) if i in numbers)} if chosen is not None else None
-    todo = [item_id for item_id in ids if refresh is None or item_id in refresh]
-    _run_items(ledger, snapshot, target, report, todo, numbers, assignees, board, placements, chosen is not None,
+    _run_items(ledger, snapshot, target, report, todo, numbers, assignees, board, placements, bool(wanted),
                deadline, tick, config.replication.forge_concurrency, config.replication.forge_failure_limit)
-    if chosen is None and report.stopped is None and sync_milestones.enabled(target.mirror.options):
+    if not wanted and report.stopped is None and sync_milestones.enabled(target.mirror.options):
         sync_milestones.sync_milestones(ledger, snapshot, target, report, ids, numbers)
-    if board is not None and chosen is None and report.stopped is None:
+    if board is not None and not wanted and report.stopped is None:
         _prune(ledger, snapshot, target, report, set(ids), board)
     layout = target.forge.board_layout(board) if board is not None else None
     if layout is not None and layout != cached_layout:
@@ -258,7 +285,7 @@ def _run_items(ledger: Ledger, snapshot: Snapshot, target: Target, report: Targe
                 in_a_row = 0
         return local
 
-    if workers <= 1:
+    if workers <= 1 or len(ids) <= 1:
         for item_id in ids:
             local = one(item_id)
             if local is None:

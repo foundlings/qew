@@ -125,8 +125,8 @@ Append-only facts; current state = fold of events in ID order. One JSON object p
 - `author_corrected` (`author`, `via`, `quote`): the newest one decides the item's author; see Authorship. Any event may carry `via`, the tool that wrote it for its actor
 - `edge` (`op` add|remove, `need`, `old`, `new`): one needs edge changed; the effective needs are the header list with
   every `edge` event applied in ID order, so branches changing different edges merge. `comment` (`text`): append-only.
-An epic's claim is DERIVED at read time, never stored: it is in progress (`qew show`, `list`) while an open direct
-non-epic child is claimed, held by exactly those children's actors; a completed or closed epic shows nothing.
+`qew start EPIC` records an explicit claim and cascades to eligible descendants. An open epic also shows
+activity derived from claimed non-epic descendants through nested epics. Completed and closed epics show no holders.
 - `comment` (`body`; legal in every state, never changes it)
 State machine: draft → approved → claimed → completed (closed from any). Illegal transitions refused.
 
@@ -186,7 +186,14 @@ select = "kind:epic"
 ```
 - `[qew] minimum_version = "MAJOR.MINOR.PATCH"` makes an older qew refuse every command (exit 2, names both
   versions and `scripts/setup_user.py`); malformed values are refused. Unknown keys and mirror options are
-  ignored; `schema_version` in `qew-ledger.toml` is strict (missing reads as 1; this qew reads 1 to 9 and works on 4 to 9; any command on a ledger older than 4 refuses naming `qew migrate-layout`, and an older qew refuses 7 and 8; `fields` are refused on a schema 4 ledger until it is migrated). Schema 1 and 2 kept each item in `items/<ID>.md` (2 added attachment directories); schema 3 keeps it in `items/<ID>/item.md`, so the ID is only in the directory name and the directory also holds `attachments/`. Schema 4 added the evidence header, schema 5 the `fields` header key and schema 6 `core.untrackedCache` in a git ledger's config (set by `qew migrate-layout` and `qew init`, never on every command), schema 7 the committed `baselines/` (a qew older than 6.31 keeps its sync state local and must not work on such a ledger; `qew migrate-layout` declares 7, the first whole-target `qew sync` writes the baselines). Schema 8 shards `items/`, `events/`, `mirrors/` and `baselines/` by the last two characters of the item ID (lower case; an ID of one character is its own shard), in a directory named `_xx` (an ID never starts with an underscore, so a shard can never be an item directory, in a half-moved ledger or on a case-insensitive disk, where `AA` and `aa` are one directory): a commit rewrites the directories on the path of what it changes, so one flat directory of tens of thousands of item directories made every write slow, and a shard holds about twenty. The shard is computed from the ID and stored nowhere; the layout stays one file per event and per mirror target, so independent creations in two clones still merge without a conflict. `qew migrate-layout` moves a flat ledger to 8 in one commit (each moved file is journaled: a failure moves every file back, removes the shards it emptied and leaves the tree exactly as it was, and a run that stopped half way is finished by running it again; a structural `qew check` runs on the result unless `--no-check`); a ledger stays flat until it is migrated, and every agent on it must run qew 6.46.0 or newer first. `qew prime` (so the session-start hook), `qew status` and `qew doctor` say so while the ledger is flat. Schema 9 adds `prs/_xx/TARGET-pr-N/EVENT.json`, a pull request's link declaration: one file per change (`link` with `item` and `role`, `unlink`, `no_item` with `reason`; each with `type`, `at`, `by`), folded in id order, the later event of an item winning; an unknown event type is refused as written by a newer qew. A schema 8 ledger works in compat mode (no links; every older behaviour unchanged), and an older qew refuses a schema 9 ledger; `qew migrate-layout` declares 9 in one coordinated step. `qew init` writes 9. A symlinked config is refused.
+  ignored; `schema_version` in `qew-ledger.toml` is strict (missing reads as 1; this qew reads 1 to 10 and works on 4 to 10; any command on a ledger older than 4 refuses naming `qew migrate-layout`, and readers refuse versions they do not support; `fields` are refused on a schema 4 ledger until it is migrated). Schema 1 and 2 kept each item in `items/<ID>.md` (2 added attachment directories); schema 3 keeps it in `items/<ID>/item.md`, so the ID is only in the directory name and the directory also holds `attachments/`. Schema 4 added the evidence header, schema 5 the `fields` header key and schema 6 `core.untrackedCache` in a git ledger's config (set by `qew migrate-layout` and `qew init`, never on every command), schema 7 the committed `baselines/` (a qew older than 6.31 keeps its sync state local and must not work on such a ledger; migration introduces the baseline layout, the first whole-target `qew sync` writes the baselines). Schema 8 shards `items/`, `events/`, `mirrors/` and `baselines/` by the last two characters of the item ID (lower case; an ID of one character is its own shard), in a directory named `_xx` (an ID never starts with an underscore, so a shard can never be an item directory, in a half-moved ledger or on a case-insensitive disk, where `AA` and `aa` are one directory): a commit rewrites the directories on the path of what it changes, so one flat directory of tens of thousands of item directories made every write slow, and a shard holds about twenty. The shard is computed from the ID and stored nowhere; the layout stays one file per event and per mirror target, so independent creations in two clones still merge without a conflict. `qew migrate-layout` moves a flat ledger to the sharded layout in one commit (each moved file is journaled: a failure moves every file back, removes the shards it emptied and leaves the tree exactly as it was, and a run that stopped half way is finished by running it again; a structural `qew check` runs on the result unless `--no-check`); a ledger stays flat until it is migrated, and every agent on it must run qew 6.46.0 or newer first. `qew prime` (so the session-start hook), `qew status` and `qew doctor` say so while the ledger is flat. Schema 9 adds `prs/_xx/TARGET-pr-N/EVENT.json`, a pull request's link declaration: one file per change (`link` with `item` and `role`, `unlink`, `no_item` with `reason`; each with `type`, `at`, `by`), folded in id order, the later event of an item winning; an unknown event type is refused as written by a newer qew. A schema 8 ledger works in compat mode (no links; every older behaviour unchanged), and an older qew refuses a schema 9 ledger; `qew migrate-layout` declares 9 in one coordinated step. `qew init` writes 9. A symlinked config is refused.
+- Schema 10 requires the root key `acceptance = "advisory"` or `"required"` in `qew-ledger.toml`.
+  Older readers refuse the schema. Every new agreement starts as `terms` on the first `drafted` or `approved`
+  event. The stored shapes are `scope=goal` with `intent review_point`, `scope=finishable` with
+  `intent where done_when` (an ordered array), or `scope=exception` with `reason`. A `plan_amended`
+  event carries replacement `terms`, a reason and the `predecessors` it replaces. The revision is the
+  event ID. Number checks from one within that revision. Multiple surviving revisions are a conflict
+  until a new event names them all. No body, label, custom field or forge edit can rewrite the agreement.
 - `project` is a positive integer board number (title strings, numeric strings, 0, negatives, booleans, floats
   are refused at load, exit 2); `project_title` must not be empty. Repository URLs that differ only in case or a
   `.git` suffix are one target (the slug is casefolded).
@@ -200,7 +207,7 @@ select = "kind:epic"
 - `qew start` (claim), `qew release`, `qew evidence ID --change ...`, `qew complete ID`, `qew close`
 - `qew draft list|approve|revert`
 - `qew sync [--target ...]` (push ledger → forges, record mirrors; pull forge numbers only)
-- `qew project ensure` (board with Draft / Ready / In progress / In review / Done / Closed per mirror target)
+- `qew project ensure` (nine board columns per mirror target)
 - `qew hook install` (claude, codex, cursor, opencode; flags pick a subset)
 - `qew check` (validate ledger: schema, cycles, dangling needs, illegal state) — exit non-zero
 - `qew import` is NOT in qew: project-specific converters live in the project repo and emit items via `qew create --from-file`.
@@ -222,16 +229,15 @@ select = "kind:epic"
 - The header `owner:` stays empty: ownership is derived from `claimed`/`released` events so claims merge cleanly.
   `qew check` refuses a non-empty value.
 - Extra event `reverted` (`reason`, `quote`) returns approved, unclaimed work to draft.
-- Kinds nest epic > issue > task (a task may sit directly under an epic, and an epic under an epic); `check` refuses other parents and parent cycles. An epic is held while any claimed item sits under it, through nested epics, and completes automatically (unclaimed) when its last child finishes, then the epic above it, and so on. Each epic is the forge sub-issue of its parent epic.
+- Kinds nest epic > issue > task (a task may sit directly under an epic, and an epic under an epic); `check` refuses other parents and parent cycles. An epic is held while any claimed item sits under it, through nested epics, and can complete automatically up the chain when unclaimed, without explicit terms, with all needs completed, no `gated` label, all children terminal and at least one completed child. Each epic is the forge sub-issue of its parent epic.
 - `complete`: the item must be claimed; every child must be completed or closed; non-epics need an
   `evidence` event all of whose change ids are ancestors of the target branch (`[code] target` in
   `.qew/config.toml`, default `main`; jj revset `::target`, git `merge-base --is-ancestor`). An epic needs
-  at least one child and no evidence of its own.
-- Readiness: approved, unclaimed, not an epic, every need completed. A dangling or closed need keeps it blocked.
+  at least one child. An epic with explicit delivery terms also needs its own reviewed claim and passing manual observations.
+- Readiness: approved, unclaimed, not an epic, every need completed, neither `needs:approval` nor `gated`, and eligible under the agreement. Goals, exceptions and conflicting terms stay out. A dangling or closed need keeps it blocked.
   `qew ready` orders by priority, then the longest chain of unfinished work an item unblocks, then its direct
   unfinished dependents, then id. A needs cycle below ready work is refused (exit 1), never skipped.
-- Board columns: Draft = not startable (draft or blocked), Ready, In progress (claimed), In review (claimed with a
-  pull request mirror), Done (completed), Closed (closed: not planned, duplicate or superseded).
+- Board columns follow [the forge contract](forges.md), including separate Backlog, Needs approval and Gated states.
 - Forge issue bodies start with `<!-- qew:ID -->`; sync adopts an issue found by that marker when a crash lost
   the mirror file. Sync replaces an issue's whole label set with the item's labels plus `P0`..`P4`
   (the priority, larger values clamp to `P4`), `author:LOGIN` (the forge login the mirror maps the author to, `[forge] login` / `assignees`, else the author's own name), `epic` / `task` for those kinds (a plain issue has no kind
@@ -353,7 +359,7 @@ Decision: the primitive is a kernel advisory lock, nothing else, so nothing is e
 - After any write qew queues the ids the write touched in `.qew/sync.queue` (a union, each id once) and starts ONE
   detached worker unless one runs. Its startup marker is published before spawning and removed if spawning fails;
   a worker taking its lock clears the marker, and handoff retires it again after releasing the lock so neither queued nor later writes mistake a provisional hint for a running worker. The worker drains the queue and syncs only those items plus the cards their
-  change moves (dependents, parent epics): it reads each item's issue and card one by one, reuses the recorded
+  change moves (dependents, parent epics): it fetches individual issues in bounded groups and reads the selected cards, reuses the recorded
   board, looks for an existing issue only among the newest page, and never lists every issue or every card, so a
   create, start or complete reaches the board in seconds whatever the ledger size. Ten quick writes make one run.
   Where the seconds go, and what was cut (live, `foundlings/qew`: a draft's card showed about 5 s after the command
@@ -414,7 +420,10 @@ offline work never produces two owners. GitHub and Forgejo/Gitea are first-class
 - **Offline claims (explicit override).** For private repositories worked offline and settled later. `qew start ITEM
   --offline` skips the arbiter and writes `claimed` with `provisional: true`; `[authority] offline_claims = "allow"`
   (default `"refuse"`) makes a plain `start` do the same, only when the arbiter is unreachable or the primary has no
-  issue for the item yet. A provisional claim is an ordinary claim for working offline: evidence, comments and
+  issue for the item yet. Only explicit `--offline` without an issue on the primary or a reserving ancestor
+  records `unmirrored_primary` (the primary slug). Its owner can release that sole unsettled claim without
+  `--force` while the same primary still lacks an issue. Released claims are excluded from subsequent arbitration.
+  A provisional claim is an ordinary claim for working offline: evidence, comments and
   `complete` work. `qew complete` under one records `provisional_claim` (the claimed event id) on `completed`; the
   fold lets such a completion stand even if the claim is later lost. Every `qew sync` (and the background worker)
   settles each provisional claim, whatever `--target`/`--item` it was given aside: with a primary forge by reading the
@@ -460,3 +469,11 @@ New event types: `claim_confirmed` (`ref`), `claim_lost` (`ref`, `winner`).
 views are unfiltered. `mode = "overlay"`: the tracker is shared with humans; synced issues carry `qew:managed` and every board
 view filters on it. A `select` expression only narrows which items mirror; it no longer implies overlay. Switching a target to
 repository mode removes the stale `qew:managed` labels on the next sync (the label set is replaced).
+
+### Schema 10 observations
+
+A claim on a finishable revision records `reviewed` with its event ID. An `observation` event during the claim names
+that `revision`, a nonempty list of `results` with one-based `check`, `outcome` (pass or fail) and `actual`, and either
+a manual `proof` reference or `evidence_ref` with the resolved `commits` in citation order. A later attempt for a
+check supersedes the earlier result. Only the current revision and results after the most recent reopen can count.
+A code result must still name the selected active evidence event and the same resolved commit IDs.
