@@ -198,7 +198,7 @@ def _check_optional_fields(kind: str, value: dict[str, Any], where: str) -> None
         for key in ("lane", "workspace", "kind"):
             if key in value and not isinstance(value[key], str):
                 raise QewError(f"{where}: claim `{key}` must be text", 1)
-        for key in ("needs_on", "staged_needs"):
+        for key in ("needs_on", "staged_needs", "reviewed"):
             text(key)
         if ("needs_on" in value) != ("staged_needs" in value):
             raise QewError(f"{where}: a staged claim carries both `needs_on` and `staged_needs`", 1)
@@ -341,7 +341,7 @@ def fold(events: list[Event]) -> Folded:
                 "kind": event.get("kind") or "compute",
                 "lane": event.get("lane") or None,
                 "workspace": event.get("workspace") or None,
-                **{key: str(event.get(key)) for key in ("needs_on", "staged_needs") if event.get(key)},  # only a staged claim carries them
+                **{key: str(event.get(key)) for key in ("needs_on", "staged_needs", "reviewed") if event.get(key)},  # only a staged claim carries them
             }
         elif event.type in ("released", "reverted", "reopened", "closed"):
             owner = ""

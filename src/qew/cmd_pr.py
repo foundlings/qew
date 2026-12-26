@@ -16,7 +16,7 @@ import time
 from collections.abc import Callable, Generator
 from concurrent.futures import ThreadPoolExecutor
 
-from qew import code_vcs, pr_budget, cmd_claim, cmd_pr_link, pr_links, pr_projection, ledger_graph, sync_plan, branch_cleanup, pr_adopt, forge_registry, ledger_config, pr_body, pr_checklist, pr_gate, pr_record, pr_unticked, replication, untrusted_text, vcs
+from qew import code_vcs, pr_budget, cmd_claim, plan_claim, cmd_pr_link, pr_links, pr_projection, ledger_graph, sync_plan, branch_cleanup, pr_adopt, forge_registry, ledger_config, pr_body, pr_checklist, pr_gate, pr_record, pr_unticked, replication, untrusted_text, vcs
 from qew.cmd_sync import mirrors_with_boards
 from qew.errors import QewError
 from qew.forge import Forge, ForgeError, PullRequestSpec, RemotePullRequest, Unsupported
@@ -48,6 +48,7 @@ def register(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> N
     opened.add_argument("--target", help=_TARGET_HELP)
     opened.add_argument("--head", help="pushed branch; default is the current branch")
     opened.add_argument("--base", help="base branch; default is the configured target branch")
+    opened.add_argument("--reviewed", metavar="REV", help="acknowledge the plan revision for an automatic claim")
     opened.add_argument("--ready", action="store_true", help="open ready for review instead of as a draft (never for a draft item)")
     opened.add_argument("--what", help="the What section; default is the item body")
     opened.add_argument("--why", help="the Why section")
@@ -165,7 +166,7 @@ def run(arguments: argparse.Namespace) -> bool:
         options = OpenOptions(
             arguments.target, arguments.head, arguments.base, arguments.ready,
             arguments.what, arguments.why, arguments.testing, arguments.body_file, arguments.adopt_legacy, arguments.reason,
-            tuple(arguments.closes), tuple(arguments.remains), tuple(arguments.related), arguments.no_item, arguments.title,
+            tuple(arguments.closes), tuple(arguments.remains), tuple(arguments.related), arguments.no_item, arguments.title, arguments.reviewed,
         )
         opened = open_without_item(config, options) if arguments.item is None else open_pull_request(config, arguments.item, options)
         print(opened.render(arguments.json))
@@ -364,6 +365,7 @@ class OpenOptions:
     related: tuple[str, ...] = ()
     no_item: str | None = None
     title: str | None = None
+    reviewed: str | None = None
 
 
 @dataclass(frozen=True)
@@ -445,7 +447,9 @@ def open_pull_request(config: Config, reference: str, options: OpenOptions = Ope
             f"{item_id} cannot open ready: {' '.join(held)} is a draft, and a pull request over a draft is always a draft", 2
         )
     claiming = folded.state == State.APPROVED  # the opener claims it in the write section, after the forge call
+    reviewed = () if options.reviewed is None else (options.reviewed,)
     if claiming:
+        plan_claim.receipts(snapshot, [item_id], reviewed)
         unmet = ledger_graph.blockers(snapshot, item_id)
         if item.kind == Kind.EPIC:
             raise QewError(f"{item_id} is an unclaimed epic; run `qew start {item_id}` before opening its pull request", 2)
@@ -473,6 +477,8 @@ def open_pull_request(config: Config, reference: str, options: OpenOptions = Ope
     forge = _build(build, mirror)
     base = options.base or config.target
     with replication.section("pr-open"):  # the lock first: a timeout here must not leave a forge pull request with no record
+        if claiming:
+            plan_claim.receipts(ledger.snapshot(), [item_id], reviewed)
         with forge_errors(issue["_target"]):
             remote = pr_adopt.find_adoptable(ledger, issue["_target"], forge, head, base, item_id, options.adopt_legacy)
             adopted = remote is not None
@@ -480,7 +486,7 @@ def open_pull_request(config: Config, reference: str, options: OpenOptions = Ope
                 remote = forge.open_pull_request(spec)
         if claiming:
             try:
-                cmd_claim.start(config, item_id)
+                cmd_claim.start(config, item_id, reviewed=reviewed)
             except QewError as error:
                 raise QewError(f"pull request #{remote.number} is open but {item_id} could not be claimed: {error}; fix that, then rerun "
                                f"`qew pr open {item_id}` (it adopts #{remote.number})", error.exit_code) from None

@@ -8,7 +8,7 @@ import argparse
 from collections import deque
 from typing import Any
 
-from qew import claim_authority, claim_fields, claim_reconcile, ledger_graph, outcome, replication, staged_start
+from qew import claim_authority, claim_fields, claim_reconcile, ledger_graph, outcome, plan_claim, replication, staged_start
 from qew.errors import QewError
 from qew.ledger_config import Config
 from qew.ledger_event import Folded, State, fold
@@ -32,6 +32,7 @@ def register(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> N
     start.add_argument("--kind", help="with --lane: compute (default) or token")
     start.add_argument("--needs-on", metavar="BRANCH",
                        help="start although needs are not completed, when each unmet need has evidence on this collection branch (recorded on the claim; complete still waits for the needs)")
+    start.add_argument("--reviewed", action="append", default=[], metavar="REV", help="acknowledge a plan revision, repeat for each delivery in an epic")
     start.add_argument("--offline", action="store_true",
                        help="take a provisional claim without asking the arbiter (primary forge or ledger remote); sync settles it")
     start.add_argument("--json", action="store_true", help="machine-readable output")
@@ -47,7 +48,7 @@ def run(arguments: argparse.Namespace) -> bool:
     if arguments.command == "start":
         config = _config()
         result = start(config, arguments.item, arguments.take_over, arguments.reason,
-                       arguments.lane, arguments.workspace, arguments.kind, arguments.offline, arguments.needs_on)
+                       arguments.lane, arguments.workspace, arguments.kind, arguments.offline, arguments.needs_on, tuple(arguments.reviewed))
         line = outcome.render(arguments, str(result.pop("line")), **result)
         if not claim_authority.PENDING:
             print(line)
@@ -97,7 +98,7 @@ def _refuse_state(snapshot: Snapshot, item_id: str, verb: str) -> QewError:
 
 def start(config: Config, reference: str, take_over: bool = False, reason: str | None = None,
           lane: str | None = None, workspace: str | None = None, kind: str | None = None,
-          offline: bool = False, needs_on: str | None = None) -> dict[str, object]:
+          offline: bool = False, needs_on: str | None = None, reviewed: tuple[str, ...] = ()) -> dict[str, object]:
     claim_fields.validate(lane, workspace, kind)
     if needs_on is not None and take_over:
         raise QewError("--needs-on cannot be combined with --take-over: a takeover does not check needs", 2)
@@ -136,7 +137,10 @@ def start(config: Config, reference: str, take_over: bool = False, reason: str |
         raise QewError(f"cannot start {item_id}: it needs {' '.join(unmet)} completed first", 2)
     mode = claim_authority.ClaimMode.OFFLINE if offline else claim_authority.ClaimMode.ARBITRATED
     if snapshot.items[item_id].kind == Kind.EPIC and not take_over:
-        return _start_epic(config, ledger, snapshot, item_id, me, fields, mode)
+        return _start_epic(config, ledger, snapshot, item_id, me, fields, mode, reviewed)
+    receipts = plan_claim.receipts(snapshot, [item_id], reviewed)
+    if item_id in receipts:
+        fields["reviewed"] = receipts[item_id]
     _enforce_cap(config, snapshot, me)
     if take_over:
         claim_authority.release(config, ledger, item_id, snapshot)
@@ -175,22 +179,28 @@ def _descendants(snapshot: Snapshot, root: str) -> list[str]:
     return found
 
 
+def claim_set(snapshot: Snapshot, epic_id: str) -> list[str]:
+    """The approved items an epic start would reserve, before any primary request."""
+    if snapshot.items[epic_id].kind != Kind.EPIC:
+        return [epic_id]
+    return [epic_id, *(i for i in _descendants(snapshot, epic_id)
+                       if snapshot.folds[i].state == State.APPROVED and not ledger_graph.blockers(snapshot, i))]
+
+
 def _start_epic(config: Config, ledger: Ledger, snapshot: Snapshot, epic_id: str, me: str, fields: dict[str, str],
-                mode: claim_authority.ClaimMode) -> dict[str, object]:
+                mode: claim_authority.ClaimMode, reviewed: tuple[str, ...]) -> dict[str, object]:
     """Claim an epic and its open descendants in one operation: all of them or none.
 
     Descendants that cannot start (drafts, work with unmet needs, finished work) are left alone; one held by
     another actor refuses the whole claim. If a claim fails midway, no event stays (the session rolls the
     writes back) and the reservations already posted on the primary forge are released.
     """
-    targets = [epic_id] if snapshot.folds[epic_id].state == State.APPROVED else []
+    targets = claim_set(snapshot, epic_id)
     foreign = []
     for item_id in _descendants(snapshot, epic_id):
         folded = snapshot.folds[item_id]
         if folded.state == State.CLAIMED and folded.owner != me:
             foreign.append(f"{item_id} (held by {holding(snapshot, item_id)})")
-        elif folded.state == State.APPROVED and not ledger_graph.blockers(snapshot, item_id):
-            targets.append(item_id)
     if foreign:
         raise QewError(f"cannot claim {epic_id}: {', '.join(foreign)}; nothing was claimed", 3)
     cap = config.max_active_claims
@@ -198,11 +208,13 @@ def _start_epic(config: Config, ledger: Ledger, snapshot: Snapshot, epic_id: str
         mine = snapshot.claims_of(me)
         if mine + len(targets) > cap:
             raise QewError(f"claiming {len(targets)} items would give {me} more than max_active_claims = {cap}", 6)
+    receipts = plan_claim.receipts(snapshot, targets, reviewed)
     posted: list[str] = []
     outcomes: list[claim_authority.Claimed] = []
     try:
         for item_id in targets:
-            outcomes.append(claim_authority.claim(config, ledger, item_id, me, mode, snapshot, **fields))
+            terms = {"reviewed": receipts[item_id]} if item_id in receipts else {}
+            outcomes.append(claim_authority.claim(config, ledger, item_id, me, mode, snapshot, **fields, **terms))
             posted.append(item_id)
     except QewError:
         for item_id in posted:
@@ -214,7 +226,7 @@ def _start_epic(config: Config, ledger: Ledger, snapshot: Snapshot, epic_id: str
         raise
     note = _PROVISIONAL_NOTE[claim_authority.Claimed.PROVISIONAL] if _provisional_field(*outcomes) else ""
     return {"line": f"{epic_id} claimed by {me} ({len(targets)} items)" + note, "id": epic_id, "state": "started",
-            "actor": me, "claimed": targets, **_provisional_field(*outcomes), **fields}
+            "actor": me, "claimed": targets, **({"reviewed": receipts} if receipts else {}), **_provisional_field(*outcomes), **fields}
 
 
 def _refuse_own_claim(item_id: str, folded: Folded, lane: str | None, take_over: bool) -> None:

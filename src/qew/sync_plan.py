@@ -127,7 +127,7 @@ def column(snapshot: Snapshot, item_id: str) -> str:
         return IN_PROGRESS
     if rolled:
         return rolled
-    if not ledger_graph.blockers(snapshot, item_id):
+    if ledger_graph.is_ready(snapshot, item_id):
         return READY
     return BACKLOG
 

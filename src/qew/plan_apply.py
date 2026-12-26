@@ -160,7 +160,7 @@ def _import_events(item: Item, spec: JsonObject, as_author: str = "") -> list[Ev
     for index, entry in enumerate(raw):
         if not isinstance(entry, dict):
             raise QewError(f"{item.id}: event {index} is not an object", 2)
-        if entry.get("type") in ("plan_amended", "observation") or any(key in entry for key in ("terms", "reviewed_revision", "observations")):
+        if entry.get("type") in ("plan_amended", "observation") or any(key in entry for key in ("terms", "reviewed", "reviewed_revision", "observations")):
             raise QewError(f"{item.id}: imported event {index} cannot grant acceptance or review authority", 2)
         events.append(parse_event(f"{index:06d}", json.dumps(_credit(entry, as_author)), f"{item.id} event {index}"))
     folded = fold(events)

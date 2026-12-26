@@ -3,6 +3,7 @@
 
 from enum import Enum, auto
 
+from qew import plan_claim
 from qew.errors import QewError
 from qew.ledger_event import State
 from qew.ledger_ids import sort_key
@@ -141,6 +142,7 @@ def is_ready(snapshot: Snapshot, item_id: str) -> bool:
         and GATED_LABEL not in item.labels
         and state_of(snapshot, item_id) == State.APPROVED
         and not blockers(snapshot, item_id)
+        and plan_claim.refusal(plan_claim.agreement(snapshot, item_id)) is None
     )
 
 
@@ -194,7 +196,12 @@ def work_state(snapshot: Snapshot, item_id: str) -> str:
         return "plan"
     if set(blockers(snapshot, item_id)) - staged(snapshot, item_id):
         return "blocked"
-    return "claimed" if state == State.CLAIMED else "ready"
+    if state == State.CLAIMED:
+        return "claimed"
+    if is_ready(snapshot, item_id):
+        return "ready"
+    terms = plan_claim.agreement(snapshot, item_id).terms
+    return "plan" if terms and terms["scope"] == "goal" else "needs_decision"
 
 
 def find_cycles(edges: dict[str, list[str]]) -> list[list[str]]:

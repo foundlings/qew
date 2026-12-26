@@ -783,3 +783,15 @@ An unfinished member (`failures`, `held` or `open`) has exit code 2. A PR error 
 exit code; the batch exits with the highest member code, or 0 when all are fully landed or already
 complete. Single-number behavior and JSON shape remain unchanged, including exit 0 for skipped
 held/unclaimed items. Example: `qew land 5792 5811 5812 --integrator --reason "merged union batch" --json`.
+
+### Starting reviewed work
+
+On schema 10, explicit terms govern the item in both modes. Advisory intake warns about omitted facts and
+leaves unclassified entries on the legacy path. Goals, capture exceptions and concurrent plan revisions stay out of
+the ready queue. Resolve the competing revisions or define a delivery first. A gate label also excludes work from
+ready lists. The existing direct claim policy for gate labels remains independent.
+
+Read `qew plan review ITEM` and cite its stored revision in `qew start ITEM --reviewed REV`. Repeat the flag for each
+additional delivery claimed through an epic. A batch start accepts `reviewed` as a string or an array of revision IDs.
+`qew pr open ITEM --reviewed REV` acknowledges a proposal on an automatic claim. Missing or stale reviews refuse before
+arbitration, including offline, staged and takeover starts. Each claim event carries its own `reviewed` revision.

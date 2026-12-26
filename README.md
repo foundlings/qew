@@ -142,6 +142,10 @@ On schema 10, file the same proposal with `qew create`. `qew plan review ITEM` s
 To change a delivery, release it first. Then use `qew plan amend ITEM --from-revision REV --reason TEXT`
 with replacement terms. List each competing revision separately. For a legacy item omit the revision.
 
+Review the stored terms before you start. A goal or capture exception stays in planning. For a delivery, use
+`qew start ITEM --reviewed REV` or supply `--reviewed REV` to `qew pr open` when it will claim the item.
+Repeat the flag on epic starts for each delivery being claimed. Both modes honour explicit agreements.
+
 ## Commands
 
 Run `qew --help` for the workflow groups and `qew COMMAND --help` for flags; the full contract is
