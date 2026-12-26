@@ -95,3 +95,12 @@ class ReviewedStartWalk(unittest.TestCase):
         denied = self.w.qew(*args)
         self.assertEqual(denied.code, 2, denied)
         self.ok(*args, "--reviewed", self.review(item))
+
+    def test_batch_epic_requires_every_revision_before_any_claim(self) -> None:
+        epic = self.make("Bounded inventory", "--kind", "epic", *BOUNDED)
+        child = self.make("Count", "--parent", epic, *BOUNDED)
+        manifest = self.w.world.base / "batch"
+        revisions = [self.review(epic), self.review(child)]
+        manifest.write_text(json.dumps({"op": "start", "item": epic, "reviewed": revisions}))
+        self.ok("batch", "--manifest", str(manifest))
+        self.assertEqual(self.w.events(child)[-1]["reviewed"], revisions[1])
