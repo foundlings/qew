@@ -42,12 +42,10 @@ def _loud(snapshot: Snapshot, item_id: str) -> None:
         raise QewError(f"{item_id} has no events; run `qew check`", 1)
 
 
-def rollup(snapshot: Snapshot, epic_id: str) -> JsonObject:
+def rollup(snapshot: Snapshot, epic_id: str, kids: list[str], ready: set[str]) -> JsonObject:
     _loud(snapshot, epic_id)
-    kids = ledger_graph.children(snapshot).get(epic_id, [])
     for kid in kids:
         _loud(snapshot, kid)
-    ready = set(ledger_graph.ready(snapshot))
     counts = {"total": len(kids), "draft": 0, "ready": 0, "blocked": 0, "claimed": 0, "closed": 0}
     for kid in kids:
         state = snapshot.folds[kid].state
@@ -105,7 +103,9 @@ def status(config: Config, reference: str | None, as_json: bool) -> str:
             i for i in ledger_graph.ordered(snapshot, list(snapshot.items))
             if snapshot.items[i].kind == Kind.EPIC and snapshot.folds[i].state not in (State.COMPLETED, State.CLOSED)
         ]
-    plans = [rollup(snapshot, epic_id) for epic_id in epics]
+    kids = ledger_graph.children(snapshot)
+    ready = set(ledger_graph.ready(snapshot)) if epics else set()
+    plans = [rollup(snapshot, epic_id, kids.get(epic_id, []), ready) for epic_id in epics]
     if as_json:
         return json.dumps({"schema_version": SCHEMA_VERSION, "plans": plans})
     return "\n".join(line for plan in plans for line in _text(plan))
