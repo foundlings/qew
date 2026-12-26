@@ -11,7 +11,7 @@ import os
 import stat
 import sys
 
-from qew import ledger_fields
+from qew import ledger_fields, plan_terms
 from qew.errors import QewError
 from qew.jsontypes import JsonObject
 from qew.ledger_item import title_is_one_line
@@ -55,7 +55,7 @@ def read_bytes(path: str) -> bytes:
         raise QewError(f"cannot read {path}: {error.strerror}", 2) from None
 
 
-def parse(data: bytes, source: str = "-") -> Plan:
+def parse(data: bytes, source: str = "-", *, review: bool = False) -> Plan:
     try:
         text = data.decode("utf-8")
     except UnicodeDecodeError as error:
@@ -70,7 +70,7 @@ def parse(data: bytes, source: str = "-") -> Plan:
     for number, label, value in objects:
         if not isinstance(value, dict):
             raise QewError(f"{label}: not a JSON object", 2)
-        spec = _checked(value, label)
+        spec = _checked(value, label, review)
         key = spec.get("ref") or f"line-{number}"
         if key in used:
             raise QewError(f"{label}: ref `{key}` is already used by entry {used[key]}", 2)
@@ -104,10 +104,11 @@ def _objects(text: str) -> list[tuple[int, str, object]]:
     return found
 
 
-def _checked(value: JsonObject, label: str) -> JsonObject:
-    unknown = [key for key in value if key not in FIELDS]
+def _checked(value: JsonObject, label: str, review: bool) -> JsonObject:
+    fields = FIELDS + plan_terms.FIELDS if review else FIELDS
+    unknown = [key for key in value if key not in fields]
     if unknown:
-        raise QewError(f"{label}: unknown field `{unknown[0]}` (fields: {', '.join(FIELDS)})", 2)
+        raise QewError(f"{label}: unknown field `{unknown[0]}` (fields: {', '.join(fields)})", 2)
     title = value.get("title")
     if not isinstance(title, str) or not title.strip():
         raise QewError(f"{label}: title must be a non-blank string", 2)
@@ -155,9 +156,9 @@ def _references(spec: JsonObject) -> list[str]:
 KEY_SOURCE = "--key"
 
 
-def single(spec: JsonObject, key: str | None = None) -> Plan:
+def single(spec: JsonObject, key: str | None = None, *, review: bool = False) -> Plan:
     """A one-entry plan for an item given on the command line; with a key, a retry of the same intent adopts the first run."""
-    checked = _checked(spec, "entry 1")
+    checked = _checked(spec, "entry 1", review)
     digest = hashlib.sha256(json.dumps(checked, sort_keys=True).encode()).hexdigest()
     if key is None:
         return Plan((Entry(1, "entry 1", "line-1", checked),), digest, "-")

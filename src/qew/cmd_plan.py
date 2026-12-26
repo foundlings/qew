@@ -1,9 +1,9 @@
-"""`qew plan status`: a rollup of one epic's direct children, derived from files only."""
+"""Local planning reads for proposals and the children of an epic."""
 
 import argparse
 import json
 
-from qew import ledger_config, ledger_graph
+from qew import ledger_config, ledger_graph, plan_input, plan_review
 from qew.cmd_items import ledger_for
 from qew.errors import QewError
 from qew.jsontypes import JsonObject
@@ -17,8 +17,12 @@ NEXT_REASON = "highest-priority ready child"
 
 
 def register(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
-    plan = commands.add_parser("plan", help="plan rollups")
+    plan = commands.add_parser("plan", help="review acceptance terms and roll up epics")
     sub = plan.add_subparsers(dest="plan_command", required=True)
+    review = sub.add_parser("review", help="check an item or proposed plan for explicit acceptance terms without writing")
+    review.add_argument("item", nargs="?", help="local item id or alias")
+    review.add_argument("--json", action="store_true", help="machine-readable reviews")
+    plan_input.register(review, review=True)
     status = sub.add_parser("status", help="roll up the direct children of an epic (every open epic when none is named)")
     status.add_argument("epic", nargs="?", help="epic id or alias")
     status.add_argument("--json", action="store_true", help="machine-readable output")
@@ -27,7 +31,10 @@ def register(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> N
 def run(arguments: argparse.Namespace) -> bool:
     if arguments.command != "plan":
         return False
-    print(status(ledger_config.load(), arguments.epic, arguments.json))
+    if arguments.plan_command == "review":
+        plan_review.run(arguments)
+    else:
+        print(status(ledger_config.load(), arguments.epic, arguments.json))
     return True
 
 

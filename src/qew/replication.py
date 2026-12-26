@@ -189,6 +189,11 @@ _HOLDING = False  # this process runs inside a write session that holds the ledg
 
 @contextmanager
 def session(arguments: argparse.Namespace) -> Generator[None]:
+    if getattr(arguments, "plan_command", "") == "review":
+        # A review is strictly local, even a lookup miss must not pull or flush pending uploads.
+        ledger_store.MISS_HOOK = None
+        yield
+        return
     verb = verb_for(arguments)
     with code_vcs.remembering() if verb in ("evidence", "complete") else contextlib.nullcontext():
         if verb in ("evidence", "complete"):

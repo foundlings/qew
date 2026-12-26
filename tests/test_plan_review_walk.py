@@ -5,6 +5,7 @@ from typing import override
 import unittest
 
 from tests.ledger_harness import World
+from tests.fake_github import FakeGitHub
 from tests.plan_support import jsonl, snapshot
 
 
@@ -121,6 +122,18 @@ class PlanReviewWalk(unittest.TestCase):
         for extra in (("--title", "Other"), ("--from-file", "-")):
             self.assertEqual(self.w.run("plan", "review", item, *extra, stdin=jsonl({"title": "Other"})).returncode, 2)
         self.assertEqual(snapshot(self.w), before)
+
+    def test_a_capture_reason_cannot_override_a_goal_or_contact_the_forge(self) -> None:
+        fake = FakeGitHub().start()
+        self.addCleanup(fake.stop)
+        world = World(f'[[mirror]]\nforge = "github"\nrepo = "{fake.repo_url}"\napi = "{fake.api}"\n')
+        self.addCleanup(world.close)
+        opts = ("plan", "review", "--title", "Track", "--scope", "goal", "--goal", "Simplify", "--review-point", "After census")
+        self.assertEqual(world.run(*opts).returncode, 0)
+        refused = world.run(*opts, "--exception", "Missing details")
+        self.assertEqual(refused.returncode, 2)
+        self.assertIn("exception alone", refused.stdout)
+        self.assertEqual(fake.requests, [])
 
     def test_review_does_not_pull_even_when_the_item_is_missing(self) -> None:
         w = World(ledger_vcs="git", remote=True)

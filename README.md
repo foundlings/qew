@@ -122,6 +122,18 @@ Repo and API URLs must be http(s) without credentials, query or fragment, and `r
 `sub_issues = false` turns off showing the ledger parent as the forge's sub-issue relation (default on; each call counts against the create pacing). `ledger_web_url` (default: the ledger checkout's `origin`) is the ledger repository's web address; an issue lists an item's attachments in its generated footer with links to the stored files there (never the bytes), or plain names when no address is known. `git_url` / `ledger_git_url` name the clone URLs `qew sync` pushes the code repo and the ledger repo to (git remote
 `qew-<slug>`); `read_only = true` makes a target one-way.
 
+## Review a proposal
+
+```sh
+qew plan review --title "Inventory adapters" --scope finishable --goal "Locate conversions" \
+  --where "Adapters A and B at R, excluding tests" --done-when "Repeat the census on R and match the sorted symbol list"
+```
+
+For a broader direction use `--scope goal` with intent and a `--review-point`. Use `--exception REASON` alone
+to explain why a report must be captured before planning. Review reads local data only. Try `qew plan review ITEM`
+or `qew plan review --from-file plan.json --json` to see missing facts and next actions. A proposal stays
+unfiled. Review and create both refuse single-item flags alongside `--from-file`.
+
 ## Commands
 
 Run `qew --help` for the workflow groups and `qew COMMAND --help` for flags; the full contract is

@@ -117,6 +117,17 @@ shape prime: additional_context context_bytes schema_version
   the terminal and `NO_COLOR` never decide. In `--tree` an item with children (and any epic) shows a two-tone bar, `#` done and `=` in progress (claimed leaves), then `40% done  20% in progress  4/10 (+2)` (`40% +20%` in a pane under 90 columns). A claimed leaf shows a bar of its stage (0 claimed, 25 draft pull request, 50 evidence, 75 ready pull request,
   90 merged; the totals still count it as not done) and a childless epic shows the epic shape `[----------]   0%  0/0`. The default text never changes with the terminal.
   `--json` prints one nested tree per root per line: `id kind title work_state counts leaves done total percent stage_percent children`. `list --json` rows carry `parent`.
+- `qew plan review [ITEM | --from-file F | --title T ...] [--json]` checks local acceptance proposals without
+  fetching, writing, running checks or contacting a forge. Choose one source. The file formats and entry validation
+  follow create. Use create's dry run for graph and filing checks. An existing item without recorded terms reports
+  missing scope regardless of Markdown, labels and fields.
+  Give either `--problem` or `--goal` for intent. With `--scope finishable`, give `--where` for the boundary and
+  `--done-when` for a check including the expected result. With `--scope goal`, give `--review-point` for the next
+  decision. Alternatively give only `--exception REASON` to explain early capture. Use underscored keys in files.
+  A file's `done_when` can also be an ordered array of `{"check":"...","expect":"..."}` pairs.
+  JSON schema 1 has `reviews` with `label ref title terms revision missing next counterexample`. Incomplete terms
+  yield all rows and exit 2. Malformed plans fail before any rows. A revision identifies proposed terms only.
+  Review neither stores the proposal nor establishes that a check is meaningful or passed.
 - `qew plan status [EPIC] [--json]`: roll up the direct children of one epic (every open epic when none is named)
   from files: counts `total draft ready blocked claimed closed`, `next` (the lowest priority number then id among
   ready children, never a draft or blocked child), and `completable` (non-draft epic, at least one child, every
@@ -236,7 +247,7 @@ use `--depth 200` or less, or `qew graph ROOT --json` for the flat graph. Totals
   [--body-file F | --edit] [--quote Q] [--from-file F [--draft] [--dry-run]] [--json]`: filed into the queue: approved with `filed_by` the creator (Ready, or Backlog while it has unmet needs), or with `--quote` carrying a human's words
   (`"Name: 'their words'"`; Name may be a login or a number such as `887`) recorded as the approval. `--draft` files a draft a human asked for. `--key KEY` (one word, not with `--from-file`) makes a retry safe: the same key and content returns the first item
   with the same output line, the same key under other content is exit 2. `--from-file` takes a plan: JSON Lines, one JSON object or an array (or `-`
-  for stdin). The whole plan is validated before the first write (exit 2, naming the line): regular UTF-8
+  for stdin). Combining file and single-item options is exit 2, including on dry run. The whole plan is validated before the first write (exit 2, naming the line): regular UTF-8
   file, not a symlink; no unknown fields; unique `ref`s; `@ref` entries in `needs`/`parent` resolve in any
   order; no cycle, bad nesting or self edge; `id` (imports keep it), `created` allowed. `--body-file` refuses a symlink (exit 2). An entry with a valid
   `quote` is filed approved with its own words; `--quote` is the default for entries without one; an entry with
