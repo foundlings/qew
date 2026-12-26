@@ -155,6 +155,11 @@ qew evidence ITEM --change ID --pass-check 1 "Both adapters have zero remaining 
 qew complete ITEM
 ```
 
+An epic with terms needs its own review and results even after its last child finishes. Goals stay open.
+Declare partial work with `--remains` and context with `--related`. For `--closes`, record passing results
+on the changes in that PR before merging. If results change during merge, Qew names each item left open.
+Record the corrected observations and rerun `qew land NUMBER`.
+
 ## Commands
 
 Run `qew --help` for the workflow groups and `qew COMMAND --help` for flags; the full contract is

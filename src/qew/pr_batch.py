@@ -11,7 +11,7 @@ from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 
-from qew import branch_cleanup, code_vcs, pr_budget, pr_block, pr_links, pr_record, replication, untrusted_text, remote_options
+from qew import branch_cleanup, code_vcs, pr_budget, pr_gate, pr_block, pr_links, pr_record, replication, untrusted_text, remote_options
 from qew.cmd_pr import (
     MERGE_RECHECK_SECONDS, READERS, SCHEMA_VERSION, Build, Loaded, MergeOptions, _merge_options, branch_line, forge_errors, hand_off, land_declared, load,
     merge_pull_request, refusals_for, settle,
@@ -148,6 +148,9 @@ def merge_batch(config: Config, numbers: list[int], target: str | None, options:
         pr_budget.refuse_if_short(members[numbers[0]][0].forge, pr_budget.needed_for_merge(len(numbers)),
                                   f"merging {len(numbers)} pull requests", "nothing was merged")
     lead = _lead(config, pulls)
+    for number, (loaded, pull) in members.items():
+        if number != lead:
+            pr_gate.require_declared(config, loaded.snapshot, loaded.record, loaded.states, pull.head_sha)
     merged = merge_pull_request(config, lead, target, options, build, sleep, land=False)
     result = BatchMerged(lead, numbers, [*merged.lines])
     landed: list[tuple[Loaded, str]] = [(load(config, lead, target, build, reason, merging=True), pulls[lead].head_sha)]

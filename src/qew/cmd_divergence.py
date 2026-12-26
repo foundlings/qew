@@ -7,7 +7,7 @@ rejecting keeps the ledger value and makes the next push restore the forge.
 import argparse
 from collections.abc import Collection
 
-from qew import cmd_finish, ledger_config
+from qew import cmd_finish, ledger_config, plan_claim
 from qew.mirror_types import updated
 from qew.errors import QewError
 from qew.jsontypes import JsonObject
@@ -78,7 +78,10 @@ def accept(config: Config, reference: str, reason: str = "not_planned", complete
             elif given == "duplicate":
                 ledger.append_event(item_id, "closed", reason="duplicate", provenance="forge")
             elif given == "completed" and state in (State.APPROVED, State.CLAIMED):
-                ledger.append_event(item_id, "completed", provenance="forge-import")
+                if plan_claim.agreement(snapshot, item_id).heads:
+                    cmd_finish.complete(config, item_id)
+                else:
+                    ledger.append_event(item_id, "completed", provenance="forge-import")
             else:
                 ledger.append_event(item_id, "closed", reason=reason, provenance="forge")
     elif field == "state" and forge == "open" and state in (State.CLOSED, State.COMPLETED):

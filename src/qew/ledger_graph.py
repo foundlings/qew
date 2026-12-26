@@ -3,7 +3,7 @@
 
 from enum import Enum, auto
 
-from qew import plan_claim
+from qew import observations, plan_claim
 from qew.errors import QewError
 from qew.ledger_event import State
 from qew.ledger_ids import sort_key
@@ -60,6 +60,10 @@ def epic_completion(snapshot: Snapshot, item_id: str, kids: list[str]) -> EpicCo
     """Only a holder may decide to finish an epic when every child was dropped."""
     state = state_of(snapshot, item_id)
     if state not in (State.APPROVED, State.CLAIMED) or completion_refusal(snapshot, item_id, kids):
+        return EpicCompletion.WAIT
+    agreement = plan_claim.agreement(snapshot, item_id)
+    if agreement.heads and (state != State.CLAIMED or plan_claim.refusal(agreement)
+                            or observations.missing(snapshot, item_id, agreement, None, [])):
         return EpicCompletion.WAIT
     if state == State.CLAIMED:
         return EpicCompletion.HOLDER

@@ -1330,7 +1330,9 @@ def _merge_gates(
         return [
             lambda: refuse_held(loaded, "merge"),
             lambda: refuse_finished(number, pull, "merge"),
-            expected, declared, draft, *([] if contained else [mergeable]), checks,
+            expected, declared, draft, *([] if contained else [mergeable]),
+            lambda: pr_gate.require_declared(config, loaded.snapshot, loaded.record, loaded.states, pull.head_sha),
+            checks,
         ]
     return [
         lambda: refuse_held(loaded, "merge"),
