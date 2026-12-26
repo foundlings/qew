@@ -470,3 +470,11 @@ New event types: `claim_confirmed` (`ref`), `claim_lost` (`ref`, `winner`).
 views are unfiltered. `mode = "overlay"`: the tracker is shared with humans; synced issues carry `qew:managed` and every board
 view filters on it. A `select` expression only narrows which items mirror; it no longer implies overlay. Switching a target to
 repository mode removes the stale `qew:managed` labels on the next sync (the label set is replaced).
+
+### Schema 10 observations
+
+A claim on a finishable revision records `reviewed` with its event ID. An `observation` event during the claim names
+that `revision`, a nonempty list of `results` with one-based `check`, `outcome` (pass or fail) and `actual`, and either
+a manual `proof` reference or `evidence_ref` with the resolved `commits` in citation order. A later attempt for a
+check supersedes the earlier result. Only the current revision and results after the most recent reopen can count.
+A code result must still name the selected active evidence event and the same resolved commit IDs.

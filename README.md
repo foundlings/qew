@@ -146,6 +146,15 @@ Review the stored terms before you start. A goal or capture exception stays in p
 `qew start ITEM --reviewed REV` or supply `--reviewed REV` to `qew pr open` when it will claim the item.
 Repeat the flag on epic starts for each delivery being claimed. Both modes honour explicit agreements.
 
+Record what happened for each numbered check. Use `--fail-check 1 "three sites remain"` for a failed attempt.
+An inspection can cite `--proof "report.md, table 2"` instead of code. Qew stores text without executing it.
+Keep separate discoveries on their own items with `--discovered-from`. Add a need only if the agreed result depends on it.
+
+```sh
+qew evidence ITEM --change ID --pass-check 1 "Both adapters have zero remaining sites"
+qew complete ITEM
+```
+
 ## Commands
 
 Run `qew --help` for the workflow groups and `qew COMMAND --help` for flags; the full contract is

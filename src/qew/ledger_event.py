@@ -36,6 +36,7 @@ _RULES: dict[str, tuple[tuple[str, ...], tuple[State, ...] | None]] = {
     "reverted": (("reason", "quote"), (State.APPROVED,)),
     "claimed": (("owner",), (State.APPROVED,)),
     "released": ((), (State.CLAIMED,)),
+    "observation": (("revision",), (State.CLAIMED,)),
     "evidence": (("vcs", "repo"), (State.APPROVED, State.CLAIMED, State.COMPLETED)),  # after completion: recovered proof for a historical completion
     "evidence_retracted": (("vcs", "repo", "change_id", "reason"), (State.APPROVED, State.CLAIMED)),
     "completed": ((), (State.CLAIMED,)),  # also from approved when delivered elsewhere or by its children
@@ -172,6 +173,9 @@ def parse_event(event_id: str, text: str, where: str = "event") -> Event:
             raise QewError(f"{where}: evidence retraction needs a non-empty reason", 1)
     if "via" in value and (not isinstance(value["via"], str) or not valid_actor(value["via"])):
         raise QewError(f"{where}: `via` (the tool that wrote the event) must be one word without spaces or commas", 1)
+    if kind == "observation":
+        from qew import observation_fields
+        observation_fields.validate(value, where)
     _check_optional_fields(kind, value, where)
     data = {key: item for key, item in value.items() if key not in ("type", "at", "actor")}
     return Event(event_id, kind, value["at"], value["actor"], data)

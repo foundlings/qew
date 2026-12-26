@@ -795,3 +795,17 @@ Read `qew plan review ITEM` and cite its stored revision in `qew start ITEM --re
 additional delivery claimed through an epic. A batch start accepts `reviewed` as a string or an array of revision IDs.
 `qew pr open ITEM --reviewed REV` acknowledges a proposal on an automatic claim. Missing or stale reviews refuse before
 arbitration, including offline, staged and takeover starts. Each claim event carries its own `reviewed` revision.
+
+### Reporting checks
+
+For a claimed delivery with stored terms, use `qew evidence ITEM --change ID --pass-check 1 "actual result"`.
+Repeat `--pass-check N ACTUAL` or `--fail-check N ACTUAL` in any combination with distinct one-based numbers.
+For an inspection, use `--proof "report location"` instead of a change and complete with `--no-commit WHY`.
+An epic uses the manual form and completes on its children and its own observations. Text is never executed.
+A check requires a nonblank actual result. Qew verifies coverage and freshness. The person or agent making the
+observation judges the result. Rerunning the same submission adds no event.
+
+A missing or failed result prevents completion. Record fresh results after changing the agreement, reopening,
+retracting evidence or rewriting its commits. To replace evidence after completion, reopen the delivery first.
+A bulk or delivered-by completion with code requires matching observed changes that landed. Historical and
+superseded dispositions remain explicit exceptions. A batch cannot silently promote a missing check to a pass.

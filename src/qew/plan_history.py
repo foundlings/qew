@@ -24,8 +24,21 @@ def current(events: Sequence[Event]) -> Current:
     """Return no terms for legacy work or competing heads. Reject malformed history."""
     revisions: dict[str, Terms] = {}
     heads: set[str] = set()
+    proofs: dict[str, int] = {}
     ordered = sorted(events, key=lambda e: e.id)
     for index, event in enumerate(ordered):
+        if event.type == "evidence":
+            proofs[event.id] = len(event.get("change_ids"))
+        if event.type == "observation" or (event.type == "claimed" and "reviewed" in event.data):
+            revision = event.get("revision" if event.type == "observation" else "reviewed")
+            terms = revisions.get(revision)
+            if terms is None or terms["scope"] != "finishable":
+                raise QewError(f"{event.id}: missing finishable revision {revision}", 1)
+            if event.type == "observation":
+                if any(row["check"] > len(terms["done_when"]) for row in event.get("results")):
+                    raise QewError(f"{event.id}: check outside revision {revision}", 1)
+                if "evidence_ref" in event.data and proofs.get(event.get("evidence_ref")) != len(event.get("commits")):
+                    raise QewError(f"{event.id}: missing or inconsistent observation evidence", 1)
         if event.type == "plan_amended":
             if not index:
                 raise QewError(f"{event.id}: a plan amendment needs an existing item", 1)
