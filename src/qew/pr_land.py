@@ -9,7 +9,7 @@ ancestors of the target branch, never for a union's whole range.
 from dataclasses import dataclass, field
 from typing import Literal
 
-from qew import cmd_claim, cmd_finish, code_vcs, pr_links, replication
+from qew import cmd_claim, cmd_finish, code_vcs, ledger_graph, pr_links, pr_order, replication
 from qew.cmd_items import ledger_for
 from qew.errors import QewError
 from qew.ledger_config import Config
@@ -47,14 +47,6 @@ class Report:
     clean: list[str] = field(default_factory=list)  # items already finished
     pending: list[Pending] = field(default_factory=list)
     notes: list[tuple[int, str, str]] = field(default_factory=list)  # (pull request, item, role) of the remains/related notes written
-
-
-def _depth(snapshot: Snapshot, item_id: str) -> int:
-    depth, seen, cursor = 0, {item_id}, snapshot.items[item_id].parent
-    while cursor and cursor in snapshot.items and cursor not in seen:
-        seen.add(cursor)
-        depth, cursor = depth + 1, snapshot.items[cursor].parent
-    return depth
 
 
 def _own(config: Config, member: Member, merge_sha: str) -> list[str]:
@@ -106,11 +98,17 @@ def land(config: Config, members: list[Member], merge_sha: str, evidence_by_pr: 
     ledger = ledger_for(config)
     own = evidence_by_pr if evidence_by_pr is not None else {m.record.number: _own(config, m, merge_sha) for m in members}
     first = ledger.snapshot()
-    work = [(m, item_id) for m in members for item_id in m.declaration.items("closes") if item_id in first.items]
-    work.sort(key=lambda pair: -_depth(first, pair[1]))  # children before the epics they finish
+    owners: dict[str, list[Member]] = {}
+    for member in members:
+        for item_id in member.declaration.items("closes"):
+            owners.setdefault(item_id, []).append(member)
+    order, blocked = pr_order.landing_order(first, owners, ledger_graph.children(first))
+    work = [(m, item_id) for item_id in order for m in owners[item_id]]
     for done, (member, item_id) in enumerate(work, 1):
         replication.progress(config, f"landing {done} of {len(work)}", say=len(work) > 1)  # the waiters for the write lock read this
         _land_one(config, member, item_id, own[member.record.number], integrator, report)
+    for item_id, why in blocked.items():
+        report.pending.extend(Pending(item_id, member.record.number, why, "failed") for member in owners[item_id])
     snapshot = ledger.snapshot()
     for member in members:
         for role in pr_links.ROLES[1:]:

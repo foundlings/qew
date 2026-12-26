@@ -50,6 +50,44 @@ class PlanDryRunWalk(unittest.TestCase):
         self.assertNotIn("draft", plain.stdout)
         self.assertIn("need b -> a", plain.stdout)
 
+    def test_explicit_ids_are_reserved_even_after_generated_entries(self) -> None:
+        """Automatic letter and counter allocations must survive apply in either input order."""
+        w = self.world
+        with (w.ledger / "qew-ledger.toml").open("a") as config:
+            config.write('id_mode = { issue = "counter" }\n')
+        text = jsonl(
+            {"kind": "epic", "title": "Named", "id": "A"},
+            {"kind": "epic", "title": "Generated", "ref": "auto"},
+            {"title": "Discovery", "ref": "discovery", "discovered_from": "@source"},
+            {"title": "Source", "ref": "source", "id": "1"},
+            {"title": "First task", "kind": "task", "ref": "first"},
+            {"title": "Explicit task", "kind": "task", "id": "000000001"},
+            {"title": "Last task", "kind": "task", "ref": "last"},
+        )
+        before = snapshot(w)
+        dry = w.run("create", "--from-file", "-", "--dry-run", stdin=text)
+        self.assertEqual(dry.returncode, 0, dry.stderr)
+        self.assertEqual(snapshot(w), before)
+        result = w.run("create", "--from-file", "-", "--json", stdin=text)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        created = json.loads(result.stdout)["created"]
+        self.assertEqual((created["auto"], created["discovery"]), ("B", "2"))
+        self.assertEqual(len(set(created.values())), 7)
+        self.assertLess(created["first"], created["last"])
+        self.assertIn("discovered-from: 1", w.run("show", "2").stdout)
+        self.assertIn("Discovery", w.run("ready").stdout)
+
+    def test_unknown_discovery_ref_is_a_line_error_before_any_write(self) -> None:
+        w = self.world
+        before = snapshot(w)
+        text = jsonl({"title": "Fine"}, {"title": "Last", "discovered_from": "@missing"})
+        for extra in (["--dry-run"], []):
+            with self.subTest(extra=extra):
+                result = w.run("create", "--from-file", "-", *extra, stdin=text)
+                self.assertEqual(result.returncode, 2, result.stderr)
+                self.assertIn("line 2: `@missing` names no entry", result.stderr)
+                self.assertEqual(snapshot(w), before)
+
     def test_a_dry_run_shows_whether_each_item_would_be_a_draft(self) -> None:
         """Surprise releases must be visible in the preview: quoted and plain entries go to the queue, `approved: false` and `--draft` make drafts."""
         text = jsonl({"ref": "x", "title": "Quoted", "quote": QUOTE}, {"ref": "y", "title": "Plain"}, {"ref": "z", "title": "Asked", "approved": False})

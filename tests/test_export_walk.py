@@ -9,9 +9,11 @@ import json
 import os
 import re
 import unittest
+from unittest.mock import patch
 
 from tests.ledger_harness import World
 from tests.spec_loader import load, spec
+from qew import cmd_read, cmd_transfer, ledger_config, ledger_ids
 
 
 def populate(world: World) -> None:
@@ -134,6 +136,39 @@ class ExportWalk(unittest.TestCase):
 
 
 class ExportJsonWalk(unittest.TestCase):
+    def test_json_retains_discoveries_without_ordering_them_as_needs(self) -> None:
+        source, target = World(), World()
+        self.addCleanup(source.close)
+        self.addCleanup(target.close)
+        load(source, spec("A", discovered_from="Z"), spec("Z"))
+        exported = source.run("export", "--json")
+        self.assertEqual(exported.returncode, 0, exported.stderr)
+        rows = json.loads(exported.stdout)
+        self.assertEqual([row["id"] for row in rows], ["A", "Z"])
+        self.assertNotIn("discovered_from", rows[1])
+        self.assertEqual(rows[0].get("discovered_from"), "Z")
+        applied = target.run("create", "--from-file", "-", stdin=exported.stdout)
+        self.assertEqual(applied.returncode, 0, applied.stderr)
+        self.assertIn("discovered-from: Z", target.run("show", "A").stdout)
+
+    def test_independent_items_are_not_sorted_again_after_each_selection(self) -> None:
+        w = World()
+        self.addCleanup(w.close)
+        ids = [str(i) for i in range(1, 1001)]
+        load(w, *(spec(i) for i in reversed(ids)))
+        snapshot = cmd_read.snapshot_for(ledger_config.load(w.code))
+        calls = 0
+
+        def count(item_id: str) -> tuple[int, str]:
+            nonlocal calls
+            calls += 1
+            return ledger_ids.sort_key(item_id)
+
+        with patch.object(cmd_transfer, "sort_key", count):
+            rows = cmd_transfer.as_specs(snapshot)
+        self.assertEqual([row["id"] for row in rows], ids)
+        self.assertLessEqual(calls, 3000)
+
     def test_export_json_round_trips_through_create_from_file(self) -> None:
         """What export prints, create --from-file accepts, parents first, and the item files come out equal."""
         source, target = World(), World()

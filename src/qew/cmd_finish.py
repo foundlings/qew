@@ -387,23 +387,15 @@ def complete(config: Config, reference: str, reason: str | None = None, take_ove
     previous = _holder_check(snapshot, item_id, take_over)
     if previous == "completed":  # a repeat is a quiet no-op: no second event
         return {"line": f"{item_id} completed (unchanged)", "id": item_id, "state": "unchanged"}
-    unmet = ledger_graph.blockers(snapshot, item_id)
-    if unmet:
-        raise QewError(f"cannot complete {item_id}: it needs {' '.join(unmet)} completed first", 2)
-    if ledger_graph.GATED_LABEL in item.labels:
-        raise QewError(ledger_graph.gated_refusal(item_id), 2)
     kids = ledger_graph.children(snapshot).get(item_id, [])
-    open_kids = [k for k in kids if snapshot.folds[k].state not in (State.COMPLETED, State.CLOSED)]
-    if open_kids:
-        count = f"{len(open_kids)} open child{'ren' if len(open_kids) != 1 else ''}"
-        raise QewError(f"cannot complete {item_id}: {count}, unfinished children {' '.join(open_kids)}", 2)
+    refusal = ledger_graph.completion_refusal(snapshot, item_id, kids)
+    if refusal:
+        raise QewError(refusal, 2)
     data: JsonObject = {}
     commits: list[str] = []
     if item.kind == Kind.EPIC:
         if no_commit is not None:
             raise QewError(f"{item_id} is an epic: it needs children, not code, so --no-commit does not apply", 2)
-        if not kids:
-            raise QewError(f"cannot complete {item_id}: an epic with no children has no completed work; close it", 2)
         if absent is not None:
             raise QewError(f"{item_id} is an epic: its evidence is its children, so --absent does not apply", 2)
         data["absent"], data["absent_reason"] = "children", f"all {len(kids)} children completed"
@@ -512,11 +504,10 @@ def _finish_parent(ledger: Ledger, child_id: str) -> dict[str, object]:
             snapshot = ledger.snapshot(lazy=True)
             parent_id = snapshot.items[current].parent
             parent = snapshot.items.get(parent_id)
-            if parent is None or parent.kind != Kind.EPIC or snapshot.folds[parent_id].state != State.APPROVED:  # an epic someone holds is finished by its holder
+            if parent is None or parent.kind != Kind.EPIC:
                 break
             kids = ledger_graph.children(snapshot)[parent_id]
-            states = [snapshot.folds[k].state for k in kids]
-            if any(s not in (State.COMPLETED, State.CLOSED) for s in states) or State.COMPLETED not in states:
+            if ledger_graph.epic_completion(snapshot, parent_id, kids) != ledger_graph.EpicCompletion.AUTOMATIC:
                 break
             ledger.append_event(parent_id, "completed", children_finished=len(kids), reason=f"all {len(kids)} children finished")
             finished.append(parent_id)

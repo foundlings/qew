@@ -20,17 +20,13 @@ class Unlanded:
     state: str
 
 
-def _merged(snapshot: Snapshot, key: str, mirror_state: object) -> bool:
-    return mirror_state == "merged" or "merged_seen" in pr_links.event_types(snapshot.ledger, key)
-
-
 def unlanded(snapshot: Snapshot) -> list[Unlanded]:
     """Every `closes` item of a merged pull request that is not finished, with the recorded reason (or none)."""
     ledger = snapshot.ledger
     found: list[Unlanded] = []
     for _, mirror in pr_record.entries(ledger):
         key, number = mirror["_target"], mirror.get("number")
-        if not _merged(snapshot, key, mirror.get("state")):
+        if not pr_record.merged(ledger, key, mirror.get("state")):
             continue
         held = pr_links.pending(ledger, key)
         for item_id in pr_links.load(ledger, key).items("closes"):
@@ -54,7 +50,7 @@ def audit(snapshot: Snapshot) -> tuple[list[str], list[str]]:
     for _, mirror in pr_record.entries(ledger):
         key, number = mirror["_target"], mirror["number"]
         declaration = pr_links.load(ledger, key)
-        merged = _merged(snapshot, key, mirror.get("state"))
+        merged = pr_record.merged(ledger, key, mirror.get("state"))
         if merged and not declaration.declared:
             problems.append(f"prs/{key}: pr #{number} merged with no link declaration, so nothing says what it completed (fix: qew pr migrate {number})")
         for item_id in declaration.roles:

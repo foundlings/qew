@@ -4,6 +4,8 @@ Adversary: a security spec that lies (omits a routine-read guarantee, or cites a
 exist) and a silent growth of a read command's output.
 """
 
+import contextlib
+import io
 import json
 from pathlib import Path
 import re
@@ -11,6 +13,9 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
+
+from scripts import measure_reads
 
 ROOT = Path(__file__).resolve().parents[1]
 SPEC = ROOT / "docs" / "specs" / "security.md"
@@ -48,6 +53,35 @@ class SecuritySpecWalk(unittest.TestCase):
 class MeasurementWalk(unittest.TestCase):
     def run_script(self, *arguments: str):
         return subprocess.run([sys.executable, str(SCRIPT), *arguments], capture_output=True, text=True, cwd=ROOT, timeout=300, check=False)
+
+    def test_a_failed_or_empty_read_cannot_pass_the_budget_or_overwrite_it(self) -> None:
+        """Both modes must detect failed setup, failed reads and incomplete machine answers."""
+        outputs = {"ready": '{"items":[{"id":"I"}]}', "list": '{"id":"I"}', "show": '{"id":"I"}',
+                   "prime": '{"additional_context":"Qew"}'}
+        cases = [(command, 1, "") for command in ("start", "comment", *outputs)] + [
+            ("show", 0, ""), ("list", 0, '{"id":"I"}\n{'), ("prime", 0, "{}"), ("ready", 0, '{"items":[]}'),
+        ]
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "sizes.json"
+            original = SIZES.read_text()
+            for mode in ("--check", "--record"):
+                for broken, code, text in cases:
+                    def run(command: str, *args: str) -> subprocess.CompletedProcess[str]:
+                        if command == broken:
+                            return subprocess.CompletedProcess(args, code, text, "injected")
+                        return subprocess.CompletedProcess(args, 0, outputs.get(command, "ok"), "")
+
+                    path.write_text(original)
+                    err = io.StringIO()
+                    with (self.subTest(mode=mode, command=broken, text=text), mock.patch.object(measure_reads, "World") as world,
+                          mock.patch.object(measure_reads, "raw_bytes", return_value=1000),
+                          mock.patch.object(sys, "argv", [str(SCRIPT), mode, "--sizes", str(path)]),
+                          contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err)):
+                        world.return_value.create.return_value = "I"
+                        world.return_value.run.side_effect = run
+                        self.assertEqual(measure_reads.main(), 1)
+                        self.assertIn(broken, err.getvalue())
+                        self.assertEqual(path.read_text(), original)
 
     def test_the_recorded_sizes_hold_and_a_grown_command_fails_the_check(self) -> None:
         """--check passes on the checked-in sizes; lowering one recorded size makes it fail naming the command."""

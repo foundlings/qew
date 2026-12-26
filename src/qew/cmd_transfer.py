@@ -1,10 +1,11 @@
 """`qew export` writes items as Markdown files or JSON; `qew import DIR` reads such a tree back.
 
-The tree is `DIR/items/<ID>.md` (the ledger's own item files) plus `DIR/events.json`, a summary that
+The tree is `DIR/items/<ID>/item.md` (the ledger's own item files) plus `DIR/events.json`, a summary that
 import ignores. Import is mechanical: header-only parse, every file validated before the first write.
 """
 
 import argparse
+import heapq
 import json
 from pathlib import Path
 
@@ -24,7 +25,7 @@ USAGE = "export needs a directory or --json, not both and not neither"
 
 def register(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
     export = commands.add_parser("export", help="write every item as Markdown files in a new directory, or as JSON")
-    export.add_argument("directory", nargs="?", help="new or empty directory for items/ID.md files and events.json")
+    export.add_argument("directory", nargs="?", help="new or empty directory for items/ID/item.md files and events.json")
     export.add_argument("--json", action="store_true", help="print the items as the JSON array `create --from-file` accepts")
 
 
@@ -64,17 +65,32 @@ def as_specs(snapshot: Snapshot) -> list[JsonObject]:
 
     Parent and need edges can point opposite ways (an epic that needs its own child) without being a cycle of either
     kind, and import creates every item before applying edges: when no item is free, the smallest id goes next."""
-    remaining = {i: {*snapshot.items[i].needs, *([snapshot.items[i].parent] if snapshot.items[i].parent else [])}
-                 for i in snapshot.items}
-    ordered: list[str] = []
-    while remaining:
-        free = sorted((i for i, deps in remaining.items() if not deps), key=sort_key)
-        chosen = free[0] if free else min(remaining, key=sort_key)
-        ordered.append(chosen)
-        del remaining[chosen]
-        for deps in remaining.values():
-            deps.discard(chosen)
-    return [_spec(snapshot.items[i]) for i in ordered]
+    ids = sorted(snapshot.items, key=sort_key)
+    ranks = {item_id: rank for rank, item_id in enumerate(ids)}
+    waiting: dict[str, int] = {}
+    dependents: dict[str, list[str]] = {}
+    free: list[int] = []
+    for item_id in ids:
+        item = snapshot.items[item_id]
+        dependencies = {item.parent, *item.needs} - {""}
+        waiting[item_id] = len(dependencies)
+        for dependency in dependencies:
+            dependents.setdefault(dependency, []).append(item_id)
+        if not dependencies:
+            free.append(ranks[item_id])  # already in heap order
+
+    fallback = iter(ids)
+    ordered: list[JsonObject] = []
+    while waiting:
+        chosen = ids[heapq.heappop(free)] if free else next(key for key in fallback if key in waiting)
+        ordered.append(_spec(snapshot.items[chosen]))
+        del waiting[chosen]
+        for dependent in dependents.get(chosen, ()):
+            if dependent in waiting:
+                waiting[dependent] -= 1
+                if not waiting[dependent]:
+                    heapq.heappush(free, ranks[dependent])
+    return ordered
 
 
 def _spec(item: Item) -> JsonObject:
@@ -84,6 +100,7 @@ def _spec(item: Item) -> JsonObject:
         "title": item.title,
         "parent": item.parent,
         "needs": list(item.needs),
+        **({"discovered_from": item.discovered_from} if item.discovered_from else {}),
         "labels": list(item.labels),
         **({"fields": ledger_fields.as_dict(item.fields)} if item.fields else {}),
         "priority": item.priority,

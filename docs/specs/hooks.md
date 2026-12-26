@@ -43,7 +43,7 @@ They run `qew hook session-start|pre-tool|post-tool --agent NAME`; the agent pay
   Known gaps: wrappers taking a value (`sudo -u x`), `eval`, scripts from files.
 - **post-tool** prints nothing except one line after `git push` or `jj git push` when the ledger
   holds claimed items owned by the current actor without evidence (one bounded line; another actor's claims are ignored). Read-only.
-  After `qew pr merge N` run by the agent it also prints one line per claimed item recorded for that pull request
+  After `qew pr merge N` run by the agent it also prints one line per claimed item that pull request closes on the selected target
   once the forge reports it merged: `qew complete ITEM` (or `qew evidence ITEM` first when none is recorded), or,
   for another actor's claim, the `--take-over` form, never a takeover. Decision: a raw `gh pr merge` is refused
   by pre-tool, so there is no automatic landing; merges that happen anyway (forge UI, auto-merge) are caught by

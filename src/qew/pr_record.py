@@ -124,6 +124,26 @@ def covered_items(ledger: Ledger, host: str, mirror: MirrorRecord) -> tuple[tupl
     return (), None
 
 
+def merged(ledger: Ledger, key: str, mirror_state: object) -> bool:
+    """A known merge may precede the next mirror refresh."""
+    return mirror_state == "merged" or (ledger.schema >= pr_links.LINKS_SCHEMA and "merged_seen" in pr_links.event_types(ledger, key))
+
+
+def closing_requests(ledger: Ledger) -> dict[str, list[MirrorRecord]]:
+    """Index declared deliveries, or frozen coverage on ledgers predating declarations."""
+    found: dict[str, list[MirrorRecord]] = {}
+    for host, mirror in entries(ledger):
+        covered, closing = covered_items(ledger, host, mirror)
+        if closing is None and ledger.schema >= pr_links.LINKS_SCHEMA:
+            continue
+        if merged(ledger, mirror["_target"], mirror.get("state")):
+            mirror = mirror.copy()
+            mirror["state"] = "merged"
+        for item_id in covered if closing is None else closing:
+            found.setdefault(item_id, []).append(mirror)
+    return found
+
+
 def _record(ledger: Ledger, host: str, mirror: MirrorRecord) -> PrRecord:
     stem = mirror["_target"]
     items: object = mirror.get("items", [host] if host else [])  # a record from before covered items were kept covers its host; read from disk

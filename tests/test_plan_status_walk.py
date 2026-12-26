@@ -65,9 +65,43 @@ class PlanStatusWalk(unittest.TestCase):
         self.assertEqual(plan["next"]["id"], live)
         self.assertNotEqual(plan["next"]["id"], draft)
 
-    def test_completable_names_the_ledger_command_once_every_child_is_closed(self) -> None:
+    def test_no_repeat_completion_hint_after_automatic_completion(self) -> None:
+        epic = self.plan()
+        self.finish(self.child(epic, "Only"))
+        plan = self.status(epic)["plans"][0]
+        self.assertEqual(plan["state"], "completed")
+        self.assertFalse(plan["completable"])
+        self.assertIsNone(plan["complete_command"])
+
+    def test_parent_gate_or_unfinished_need_preserves_child_and_blocks_automatic_and_explicit_advice(self) -> None:
+        w = self.world
+        need = w.create("--title", "Prerequisite")
+        for options in (("--needs", need), ("--label", "gated")):
+            with self.subTest(options=options):
+                epic = w.create("--kind", "epic", "--title", "Plan", *options)
+                child = self.child(epic, "Only")
+                self.finish(child)
+                self.assertEqual(w.events(child)[-1]["type"], "completed")
+                self.assertNotIn("completed", [event["type"] for event in w.events(epic)])
+                plan = self.status(epic)["plans"][0]
+                show = json.loads(w.run("show", epic, "--json").stdout)
+                for row in (plan, show):
+                    self.assertFalse(row["completable"])
+                    self.assertIsNone(row["complete_command"])
+                self.assertNotIn(f"qew complete {epic}", w.run("list", "--kind", "epic").stdout)
+                self.assertNotIn("completed_with_open_needs", w.run("check", "--json").stdout)
+
+    def test_all_dropped_needs_an_explicit_claim_before_offering_completion(self) -> None:
+        w, epic = self.world, self.plan()
+        self.assertEqual(w.run("close", self.child(epic, "Only"), "--reason", "not_planned").returncode, 0)
+        self.assertIsNone(self.status(epic)["plans"][0]["complete_command"])
+        self.assertEqual(w.run("start", epic).returncode, 0)
+        self.assertEqual(self.status(epic)["plans"][0]["complete_command"], f"qew complete {epic}")
+
+    def test_completable_names_the_holder_command_once_every_child_is_closed(self) -> None:
         """Agents must not guess the closing step."""
         epic = self.plan()
+        self.assertEqual(self.world.run("start", epic).returncode, 0)
         self.finish(self.child(epic, "Only"))
         plan = self.status(epic)["plans"][0]
         self.assertTrue(plan["completable"])
@@ -116,6 +150,33 @@ class PlanStatusWalk(unittest.TestCase):
         self.assertEqual(sorted(p["id"] for p in listed), sorted([epic, other]))
         self.assertEqual(w.run("plan", "status", task).returncode, 2)
         self.assertEqual(w.run("plan", "status", "nothere").returncode, 2)
+
+    def test_all_open_rollups_do_not_rebuild_the_graph_for_every_epic(self) -> None:
+        """At 50 epics, a per-epic readiness pass checked every item 50 times."""
+        from unittest.mock import patch
+        from qew import cmd_plan, ledger_config, ledger_graph
+
+        w = World(schema="9")
+        self.addCleanup(w.close)
+        entries = [row for i in range(50) for row in
+                   ({"ref": f"p{i}", "kind": "epic", "title": f"Plan {i}"},
+                    {"parent": f"@p{i}", "title": f"Child {i}"})]
+        created = w.run("create", "--from-file", "-", stdin=json.dumps(entries))
+        self.assertEqual(created.returncode, 0, created.stderr)
+        with (patch.object(ledger_graph, "children", wraps=ledger_graph.children) as children,
+              patch.object(ledger_graph, "is_ready", wraps=ledger_graph.is_ready) as eligible):
+            plans = json.loads(cmd_plan.status(ledger_config.load(w.code), None, True))["plans"]
+        self.assertEqual(len(plans), 50)
+        self.assertTrue(all(plan["counts"]["ready"] == 1 and plan["next"] for plan in plans))
+        self.assertLessEqual(eligible.call_count, 100)
+        self.assertEqual(children.call_count, 1)
+
+    def test_local_tie_break_uses_id_even_when_the_global_order_favours_more_dependents(self) -> None:
+        w, epic = self.world, self.plan()
+        first, second = sorted((self.child(epic, "First"), self.child(epic, "Second")))
+        w.create("--title", "Waits", "--needs", second)
+        self.assertEqual(self.status(epic)["plans"][0]["next"]["id"], first)
+        self.assertEqual(json.loads(w.run("show", epic, "--json").stdout)["next"]["id"], second)
 
 
 if __name__ == "__main__":

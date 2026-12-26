@@ -4,9 +4,13 @@ Adversary: a dependent stuck in Backlog after its need completed, an epic card
 stale after a child was claimed, and a targeted sync rewriting cards that did not change.
 """
 
+import json
 import unittest
+from unittest.mock import patch
 
-from qew import ledger_config
+from qew import ledger_config, sync
+from qew.cmd_items import ledger_for
+from qew.ledger_store import Ledger
 from qew.cmd_project import ensure
 from qew.cmd_sync import sync_command
 from tests.ledger_harness import QUOTE, World
@@ -35,6 +39,40 @@ class TargetedSyncWalk(unittest.TestCase):
     def start_synced(self, *items: str) -> None:
         ensure(self.config, None, self.build)
         self.sync()
+
+    def test_scoped_push_loads_no_unrelated_mirrors(self) -> None:
+        """Only the push is measured. The full structural check still runs in the command."""
+        w = self.world
+        plan = [{"title": f"Item {n}"} for n in range(100)]
+        created = w.run("create", "--from-file", "-", "--json", stdin=json.dumps(plan))
+        self.assertEqual(created.returncode, 0, created.stderr)
+        ids = list(json.loads(created.stdout)["created"].values())
+        mirror = self.config.mirrors[0]
+        target = sync.Target(mirror, ledger_config.mirror_slug(mirror), self.forge)
+        for count in (1, 5):
+            chosen = ids[:count]
+            with self.subTest(count=count), patch.object(Ledger, "load_mirrors", autospec=True, side_effect=Ledger.load_mirrors) as load:
+                report = sync.sync_target(ledger_for(self.config), target, self.config, chosen)
+                self.assertFalse(report.failures)
+                self.assertEqual(report.created + report.unchanged, count)
+                self.assertEqual({call.args[1] for call in load.call_args_list}, set(chosen))
+
+    def test_scoped_sync_removes_a_link_to_a_former_need_and_adds_the_new_one(self) -> None:
+        """Both the old and new numbers are required even though neither card is pushed."""
+        w = self.world
+        old = w.create("--title", "old")
+        new = w.create("--title", "new")
+        epic = w.create("--kind", "epic", "--title", "parent")
+        dependent = w.create("--title", "dependent", "--needs", old, "--parent", epic)
+        self.start_synced(epic, dependent)
+        self.assertEqual(len(self.forge.links), 1)
+        self.assertEqual(w.run("set", dependent, "--needs", new).returncode, 0)
+        self.sync(dependent)
+        by_title = {issue.title: number for number, issue in self.forge.issues.items()}
+        self.assertEqual(self.forge.links, [(by_title["dependent"], by_title["new"])])
+        scoped = (self.forge.links.copy(), self.forge.columns.copy())
+        self.sync()
+        self.assertEqual((self.forge.links, self.forge.columns), scoped)
 
     def test_completing_a_need_moves_its_dependent_to_ready(self) -> None:
         """sync --item NEED puts NEED in Done and its dependent in Ready, not only NEED."""

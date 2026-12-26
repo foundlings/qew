@@ -783,6 +783,13 @@ class Snapshot:
         return sum(1 for folded in self.folds.values() if folded.state == State.CLAIMED and folded.owner == who)
 
     @cached_property
+    def closing_requests(self) -> dict[str, list[MirrorRecord]]:
+        """Read the reverse declaration edges once per snapshot, only when a claim needs them."""
+        from qew import pr_record
+
+        return pr_record.closing_requests(self.ledger)
+
+    @cached_property
     def derived(self) -> Mapping[str, tuple[State | None, tuple[str, ...]]]:
         """item id -> (effective state, holders); an epic is in progress while a direct child is claimed. A lazy snapshot answers one item at a time."""
         from qew import epic_claims
