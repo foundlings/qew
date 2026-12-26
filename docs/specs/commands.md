@@ -237,7 +237,7 @@ use `--depth 200` or less, or `qew graph ROOT --json` for the flat graph. Totals
   (`"Name: 'their words'"`; Name may be a login or a number such as `887`) recorded as the approval. `--draft` files a draft a human asked for. `--key KEY` (one word, not with `--from-file`) makes a retry safe: the same key and content returns the first item
   with the same output line, the same key under other content is exit 2. `--from-file` takes a plan: JSON Lines, one JSON object or an array (or `-`
   for stdin). The whole plan is validated before the first write (exit 2, naming the line): regular UTF-8
-  file, not a symlink; no unknown fields; unique `ref`s; `@ref` entries in `needs`/`parent` resolve in any
+  file, not a symlink; no unknown fields; unique `ref`s; reserve explicit IDs before allocation. `@ref` entries in `needs`, `parent` and `discovered_from` resolve in any
   order; no cycle, bad nesting or self edge; `id` (imports keep it), `created` allowed. `--body-file` refuses a symlink (exit 2). An entry with a valid
   `quote` is filed approved with its own words; `--quote` is the default for entries without one; an entry with
   no quote goes straight into the queue; `approved: false` files a draft; `approved: true` needs a quote. `--draft` files every entry as a draft and refuses

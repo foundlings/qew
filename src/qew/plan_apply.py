@@ -178,7 +178,6 @@ def prepare(
         if adopted_id not in existing:
             existing.append(adopted_id)  # an orphan's id is in use even though no item file shows it yet
     taken = {name.lower() for name in existing}  # ids in use, for the explicit-id collision check
-    latest: dict[str, str] = {}  # newest id allocated per kind: all the id modes need to pick the next one
     ids: dict[str, str] = {}
     for entry in plan.entries:
         if entry.key in adopted:
@@ -199,10 +198,21 @@ def prepare(
                     raise QewError(f"{entry.label}: {kind} ids run in letter order, so {imported} is far past the end of the sequence; "
                                    f"the next is {expected} (leave the id out, or ask `qew next-id --kind {kind}`)", 2)
             ids[entry.key] = imported
-        else:
-            kind = entry.spec.get("kind", "issue")
-            ids[entry.key] = latest[kind] = ledger.new_id(kind, existing + list(latest.values()))
-        taken.add(ids[entry.key].lower())
+            taken.add(imported.lower())
+
+    # Reserve every explicit name first, including names later in the file.
+    reserved = existing + list(ids.values())
+    latest: dict[str, str] = {}
+    for entry in plan.entries:
+        if entry.key in ids:
+            continue
+        kind = entry.spec.get("kind", "issue")
+        candidate = ledger.new_id(kind, reserved + list(latest.values()))
+        while candidate.lower() in taken:  # an explicit spelling in another case
+            reserved.append(candidate)
+            candidate = ledger.new_id(kind, reserved + list(latest.values()))
+        ids[entry.key] = latest[kind] = candidate
+        taken.add(candidate.lower())
 
     def reference(value: str) -> str:
         # `@ref` names an entry; a bare id may be an item already in the ledger or an explicit `id` of this plan.
