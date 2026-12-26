@@ -134,6 +134,26 @@ class ResumeWalk(unittest.TestCase):
         self.assertNotIn("INJECT", status)
         self.assertEqual(json.loads(status)["plans"][0]["deliveries"][0]["outstanding"], [1])
 
+    def test_missing_result_takes_precedence_over_retrying_a_pending_landing(self) -> None:
+        item = self.create("Inventory", *DELIVERY)
+        self.ok("start", item, "--reviewed", self.revision(item))
+        self.w.sync()
+        self.ok("pr", "open", item, "--head", self.w.head, "--base", "main", "--closes", item)
+        change = self.w.commit()
+        run = self.w.qew("land", "1", "--offline", "--head", change)
+        self.assertEqual(run.code, 2, run)
+        held = self.show(item)
+        self.assertEqual(held["state"], "claimed")
+        self.assertEqual(held["acceptance"]["outstanding"], [1])
+        self.assertIn("qew evidence", held["acceptance"]["next_action"])
+        self.assertIn("pending", held["acceptance"])
+        self.assertEqual(held["acceptance"]["pending"][0]["number"], 1)
+        self.assertNotIn("qew land 1", self.ok("show", item).splitlines()[0])
+        self.ok("evidence", item, "--change", change, "--pass-check", "1", "Two rows")
+        self.assertIn("qew land 1", self.show(item)["acceptance"]["next_action"])
+        self.ok("land", "1", "--offline", "--head", change)
+        self.assertEqual(self.show(item)["acceptance"]["pending"], [])
+
     def test_retracted_proof_or_passes_spread_over_different_citations_do_not_report_coverage(self) -> None:
         file = self.w.world.base / "delivery.json"
         file.write_text(json.dumps({"title": "Inventory", "scope": "finishable", "problem": "Missing", "where": "A and B",
