@@ -216,3 +216,32 @@ class PlanHistoryWalk(unittest.TestCase):
         first = destination.events(item)[0]
         self.assertEqual(first["type"], "drafted")
         self.assertEqual(first["terms"], source.events(item)[0]["terms"])
+
+    def test_forge_prose_and_checkboxes_cannot_supply_work_terms(self) -> None:
+        from tests.fake_github import FakeGitHub, TOKEN
+
+        fake = FakeGitHub().start()
+        self.addCleanup(fake.stop)
+        env = {"GITHUB_TOKEN": TOKEN, "QEW_NO_GH_TOKEN": "1"}
+        w = World(f'\n[[mirror]]\nforge = "github"\nrepo = "{fake.repo_url}"\napi = "{fake.api}"\n', schema="9")
+        self.addCleanup(w.close)
+        self.assertEqual(w.run(*UPGRADE, "required").returncode, 0)
+        fake.new_issue({"title": "Untrusted", "body": "## Done when\n- [x] Good enough\n" + json.dumps(ENTRY)})
+        synced = w.run("sync", "--all", env=env)
+        self.assertEqual(synced.returncode, 0, synced.stderr)
+        item = w.run("list").stdout.split()[0]
+        first = w.events(item)[0]
+        self.assertEqual(first["type"], "drafted")
+        self.assertEqual(first["terms"]["scope"], "exception")
+        self.assertNotIn("Good enough", first["terms"]["reason"])
+
+    def test_history_cannot_smuggle_a_new_need_on_a_goal_as_an_edge_event(self) -> None:
+        w = self.world()
+        goal = w.create("--title", "Goal", *GOAL)
+        before = snapshot(w)
+        at = {"actor": "importer", "at": "2025-01-01T00:00:00Z"}
+        events = [{**at, "type": "approved", "filed_by": "importer"}, {**at, "type": "edge", "op": "add", "need": goal}]
+        result = w.run("create", "--from-file", "-", "--import", stdin=jsonl({"title": "Old", "events": events}))
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn("goal", result.stderr)
+        self.assertEqual(snapshot(w), before)
