@@ -152,14 +152,14 @@ def _record(item_signature: str, events_signature: str, racy: bool, node: Node) 
 
 def _usable(record: list[object] | None, item_signature: str, events_signature: str) -> Node | None:
     """The record's node when it was read from exactly these files and was not racy."""
-    if record is None or len(record) != 18 or record[0] != item_signature or record[1] != events_signature or record[2] == RACY:
+    if record is None or len(record) != 18 or record[0] != item_signature or record[1] != events_signature:
         return None
     return _node_of(record)
 
 
 def _node_of(record: list[object] | None) -> Node | None:
-    """The record's node, whatever it was read from; None when the record is damaged."""
-    if record is None or len(record) != 18:
+    """The record's node unless it is damaged or was read while a writer held the lock."""
+    if record is None or len(record) != 18 or record[2] == RACY:
         return None
     parent, needs, claimed, discovered, duplicate, superseded, title, labels, fields, priority, open_to_search, kind, state, last_event, watched = record[3:18]
     if (not isinstance(parent, str) or not isinstance(needs, list) or not all(isinstance(text, str) for text in (claimed, discovered, duplicate, superseded, title))
@@ -219,7 +219,7 @@ def current(store: Path | None, ids: list[str], item_file: Callable[[str], Path]
     if touched is not None:
         for item_id in ids:
             record = stored.get(item_id)
-            kept = None if item_id in touched or record is None or record[2] == RACY else _node_of(record)  # racy: read while a writer held the lock
+            kept = None if item_id in touched else _node_of(record)
             if kept is None:
                 stale.append(item_id)
             else:
