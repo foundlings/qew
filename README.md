@@ -80,6 +80,8 @@ Empty undescribed jj checkpoints do not block ledger pushes; undescribed commits
 
 - **Primary forge.** `[authority] primary = "<target slug>"` makes that forge arbitrate claims, so two checkouts or agents
   never both own an item; `primary = "none"` (default) lets the ledger remote arbitrate. Every other mirror is read-only.
+  Before the first mirror, the holder can cancel an uncontested `qew start ITEM --offline` reservation with
+  `qew release ITEM --reason TEXT` locally. Reservations on a mirrored parent still go through the primary.
 - **Mirror mode.** `mode = "repository"` (default) makes qew the tracker's owner; `"overlay"` shares a tracker with other
   tools and marks qew's issues with `qew:managed`.
 - **Moving and copying.** `qew forge migrate --to TARGET` verifies a new forge and makes it primary; `qew ledger fork`

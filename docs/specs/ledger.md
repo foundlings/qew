@@ -414,7 +414,10 @@ offline work never produces two owners. GitHub and Forgejo/Gitea are first-class
 - **Offline claims (explicit override).** For private repositories worked offline and settled later. `qew start ITEM
   --offline` skips the arbiter and writes `claimed` with `provisional: true`; `[authority] offline_claims = "allow"`
   (default `"refuse"`) makes a plain `start` do the same, only when the arbiter is unreachable or the primary has no
-  issue for the item yet. A provisional claim is an ordinary claim for working offline: evidence, comments and
+  issue for the item yet. Only explicit `--offline` without an issue on the primary or a reserving ancestor
+  records `unmirrored_primary` (the primary slug). Its owner can release that sole unsettled claim without
+  `--force` while the same primary still lacks an issue. Released claims are excluded from subsequent arbitration.
+  A provisional claim is an ordinary claim for working offline: evidence, comments and
   `complete` work. `qew complete` under one records `provisional_claim` (the claimed event id) on `completed`; the
   fold lets such a completion stand even if the claim is later lost. Every `qew sync` (and the background worker)
   settles each provisional claim, whatever `--target`/`--item` it was given aside: with a primary forge by reading the

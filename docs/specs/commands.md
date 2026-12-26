@@ -335,6 +335,9 @@ use `--depth 200` or less, or `qew graph ROOT --json` for the flat graph. Totals
   lane's) needs `--force`, recorded as `forced` with the `previous_owner`. A lane-scoped claim is released by naming
   its lane (`--lane`); without it the release needs `--force` too. The event records `lane` (the releasing lane) and
   `previous_lane`; the release is re-read and a claim still in force is exit 3. `--json` adds `by` and `lane`.
+  The holder can cancel an unsettled, uncontested `start --offline` claim locally if the same primary had no
+  reservation issue at claim or release, including on a mirrored parent. Forced releases and automatic fallbacks
+  still require the primary. A later start by the same actor settles only the new claim.
   Unclaimed or closed work is exit 2, except that `--force` on an item the ledger does not hold clears a claim the primary forge still
   carries (a stale one: no ledger event is written) and says whose it was.
 - `qew item`: the group for `attach`, `detach`, `extract`, `rename`, `assign` and `unassign` (the item comes first, then what is done with it, like `qew pr`).

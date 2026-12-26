@@ -8,7 +8,7 @@ import argparse
 from collections import deque
 from typing import Any
 
-from qew import claim_authority, claim_fields, ledger_graph, outcome, replication, staged_start
+from qew import claim_authority, claim_fields, claim_reconcile, ledger_graph, outcome, replication, staged_start
 from qew.cmd_items import ledger_for
 from qew.errors import QewError
 from qew.ledger_config import Config
@@ -276,7 +276,8 @@ def release(config: Config, reference: str, reason: str, force: bool = False, la
         released += [d for d in _descendants(snapshot, item_id)
                      if snapshot.folds[d].state == State.CLAIMED and snapshot.folds[d].owner == folded.owner]
     for released_id in released:
-        claim_authority.release(config, ledger, released_id, snapshot)
+        if force or not claim_reconcile.can_cancel_locally(config, snapshot, released_id, me, lane):
+            claim_authority.release(config, ledger, released_id, snapshot)
         ledger.append_event(released_id, "released", **data)
     after = fold(ledger.load_events(item_id))  # this item's own events: re-reading the whole ledger here would cost minutes
     if after.state == State.CLAIMED and after.owner == folded.owner and _lane_of(after) == held_lane:

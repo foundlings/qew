@@ -98,3 +98,25 @@ class FallbackReleaseWalk(OfflineClaimWalk):
         result = self.a.run("release", fresh, "--reason", "Hand off", env=ENV)
         self.assertEqual(result.returncode, 2, result.stderr)
         self.assertNotIn("released", types(self.a, fresh))
+
+    def test_a_lost_reply_to_a_real_claim_post_requires_a_primary_release(self) -> None:
+        from tests.fake_github import FakeGitHub, TOKEN
+        from tests.ledger_harness import World
+
+        fake = FakeGitHub().start()
+        self.addCleanup(fake.stop)
+        env = {"GITHUB_TOKEN": TOKEN, "QEW_NO_GH_TOKEN": "1"}
+        slug = "github-" + fake.repo_url.split("//")[1].replace("/", "-").lower()
+        config = f'\n[[mirror]]\nforge = "github"\nrepo = "{fake.repo_url}"\napi = "{fake.api}"\nforge_retries = 0\n'
+        w = World(config, replication=f'\n[authority]\nprimary = "{slug}"\n{self.ALLOW}\n[replication]\nauto_forge_sync = false\n')
+        self.addCleanup(w.close)
+        item = w.create("--title", "Pending")
+        self.assertEqual(w.run("sync", "--all", env=env).returncode, 0)
+        fake.fail_next(503, "POST /comments", after=True)
+        self.assertEqual(w.run("start", item, env=env).returncode, 0)
+        self.assertTrue(w.events(item)[-1]["provisional"])
+        self.assertNotIn("unmirrored_primary", w.events(item)[-1])
+        self.assertTrue(any(f"qew:claim {item} " in c["body"] for issue in fake.issues.values() for c in issue["discussion"]))
+        fake.fail_next(503, "POST /comments")
+        self.assertEqual(w.run("release", item, "--reason", "Hand off", env=env).returncode, 3)
+        self.assertNotIn("released", types(w, item))

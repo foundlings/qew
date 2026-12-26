@@ -71,8 +71,18 @@ def issue_record(config: Config, ledger: Ledger, mirror: Mirror | None, item_id:
     return None
 
 
+def primary(config: Config) -> Mirror | None:
+    return next((m for m in config.mirrors if ledger_config.mirror_slug(m) == config.authority), None)
+
+
+def unmirrored(config: Config, ledger: Ledger, item_id: str, snapshot: Snapshot | None) -> bool:
+    """No issue to reserve on the configured primary, including a task's nearest mirrored ancestor."""
+    mirror = primary(config)
+    return mirror is not None and issue_record(config, ledger, mirror, item_id, snapshot) is None
+
+
 def _primary_forge(config: Config, ledger: Ledger, item_id: str, snapshot: Snapshot | None = None) -> tuple[Forge, Any]:
-    mirror = next((m for m in config.mirrors if ledger_config.mirror_slug(m) == config.authority), None)
+    mirror = primary(config)
     record = issue_record(config, ledger, mirror, item_id, snapshot)
     if mirror is None or record is None:
         snapshot = snapshot or ledger.snapshot()
@@ -99,8 +109,9 @@ class Claimed(Enum):
     PROVISIONAL = "provisional"
 
 
-def _provisional(ledger: Ledger, item_id: str, owner: str, lane: dict[str, str]) -> Claimed:
-    ledger.append_event(item_id, "claimed", owner=owner, provisional=True, **lane)
+def _provisional(ledger: Ledger, item_id: str, owner: str, lane: dict[str, str], unmirrored_primary: str | None = None) -> Claimed:
+    origin = {"unmirrored_primary": unmirrored_primary} if unmirrored_primary else {}
+    ledger.append_event(item_id, "claimed", owner=owner, provisional=True, **lane, **origin)
     return Claimed.PROVISIONAL
 
 
@@ -113,7 +124,9 @@ def claim(config: Config, ledger: Ledger, item_id: str, owner: str, mode: ClaimM
     when the arbiter cannot be reached. `claim_reconcile` settles every provisional claim at the next sync.
     """
     if mode is ClaimMode.OFFLINE:
-        return _provisional(ledger, item_id, owner, lane)
+        # Automatic fallback can follow a POST with an unknown outcome. Only an explicit skip earns this marker.
+        origin = config.authority if unmirrored(config, ledger, item_id, snapshot) else None
+        return _provisional(ledger, item_id, owner, lane, origin)
     if config.authority != "none":
         return _claim_on_primary(config, ledger, item_id, owner, lane, snapshot)
     repo = LedgerRepo(config.ledger_path, config.replication.branch)

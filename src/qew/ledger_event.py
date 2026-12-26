@@ -190,6 +190,10 @@ def _check_optional_fields(kind: str, value: dict[str, Any], where: str) -> None
     if kind == "claimed":
         if "provisional" in value and value["provisional"] is not True:
             raise QewError(f"{where}: claim `provisional` must be true when present", 1)
+        if "unmirrored_primary" in value:
+            text("unmirrored_primary")
+            if not value.get("provisional"):
+                raise QewError(f"{where}: only a provisional claim can name an unmirrored primary", 1)
         for key in ("lane", "workspace", "kind"):
             if key in value and not isinstance(value[key], str):
                 raise QewError(f"{where}: claim `{key}` must be text", 1)
