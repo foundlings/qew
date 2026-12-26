@@ -183,3 +183,28 @@ class AcceptanceLandingWalk(unittest.TestCase):
         self.assertEqual([self.state(i) for i in (need, first, second, partial, context)],
                          ["completed", "completed", "completed", "claimed", "approved"])
         self.ok("check")
+
+    def test_historical_or_dropped_work_cannot_be_promised_again_by_an_open_pull(self) -> None:
+        delivery = self.item("Count")
+        context = self.item("Fixture migration")
+        self.start(delivery)
+        self.start(context)
+        self.w.sync()
+        self.pull(delivery, 1, context)
+        self.ok("close", delivery, "--reason", "not_planned")
+        self.ok("complete", context, "--absent", "historical", "--reason", "Imported from the archived project")
+        for flags in (("--check", "--ledger-only"), ("--check",), ()):
+            denied = self.w.qew("pr", "merge", "1", *flags)
+            self.assertNotEqual(denied.code, 0, denied)
+            self.assertTrue(any(i in denied.err for i in (delivery, context)), denied)
+            self.assertFalse(self.w.forge.merged)
+        self.ok("pr", "link", "1", "--related", delivery)
+        denied = self.w.qew("pr", "merge", "1")
+        self.assertNotEqual(denied.code, 0, denied)
+        self.assertIn(context, denied.err)
+        self.assertFalse(self.w.forge.merged)
+        self.ok("pr", "link", "1", "--related", context)
+        self.ok("pr", "merge", "1")
+        self.assertEqual(self.state(delivery), "closed")
+        self.assertEqual(sum(e["type"] == "completed" for e in self.w.events(context)), 1)
+        self.ok("check")
