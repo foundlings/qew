@@ -108,14 +108,30 @@ and `jsontypes.py`. The trace measures file reach only. The probes below exercis
       formerly linked needs, and load their numbers together. Require zero unrelated mirror loads inside the single-item
       push and parity for changed cards and removed links. Keep the structural check in `cmd_sync` intact. This budget
       excludes that check.
-- [ ] **R11 · `046vt9feu` · Pilot concurrent targeted reads after R1.** `forge_pull.pull_items` reads independent issues
+- [x] **R11 · `046vt9feu` · Pilot concurrent targeted reads after R1.** At baseline `forge_pull.pull_items` read independent issues
       serially. Use the local HTTP fake with a fixed 50 ms delay per issue read. Check the request counter and the
       concurrency probe in `test_parallel_sync_walk` first. Compare five paired runs for one and 32 issues at concurrency
       one and four. Prefetch only independent GETs, with at most four in flight, then apply results on one writer in the
       same order. Stop scheduling on a rate limit, respect shared retry policy and preserve 404 handling. Adopt only if the
       32-item median falls by at least 25%, the one-item path still avoids a pool, request count does not rise on successful
-      runs and normalized event order and end state match. A negative result closes the experiment. No speedup is claimed
-      yet.
+      runs and normalized event order and end state match. A negative result closes the experiment.
+
+### R11 result
+
+Adopt bounded issue reads. `python3 -m tests.measure_targeted_reads` timed the whole scoped sync against
+the local GitHub fake with a 50 ms delay, alternating worker order across five pairs. Times are seconds.
+
+| Issues | Workers | Pair 1 | Pair 2 | Pair 3 | Pair 4 | Pair 5 | Median | Requests per run | Peak overlap |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 1 | 0.2017 | 0.2977 | 0.1797 | 0.1639 | 0.1625 | 0.1797 | 1 | 1 |
+| 1 | 4 | 0.2994 | 0.4031 | 0.1633 | 0.1632 | 0.1788 | 0.1788 | 1 | 1 |
+| 32 | 1 | 2.3400 | 2.3248 | 2.2363 | 2.2422 | 2.5246 | 2.3248 | 32 | 1 |
+| 32 | 4 | 0.7415 | 0.8877 | 0.7089 | 0.7474 | 1.6476 | 0.7474 | 32 | 4 |
+
+The 32-item median fell by 67.9% in this fixture. Each steady-state run preserved every event.
+`tests/test_targeted_reads_walk.py` checks a separate replay of twelve edited titles. The event order,
+resulting list and request count matched serial execution. One item used no pool in either stage.
+A first-group 429 or 503 stopped further groups, and a 404 preserved the remaining edits.
 
 Already parallel or batched are large snapshot reads, grouped sync writes, multiple PR reads, GitHub PR stamp queries,
 landing lookups and the module gate. Keep the single-writer journal, claim arbitration, dependent pagination, merge order

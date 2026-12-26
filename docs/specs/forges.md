@@ -149,6 +149,11 @@ moved-head refusal, auth refusal, 5xx -> `ForgeUnavailable`, and `Unsupported` w
   `state_event`). Dates are `YYYY-MM-DD` at this interface. A forge without them raises `Unsupported`.
 
 ## Incremental pull
+
+A scoped sync reads independent issues in groups of up to `min(4, forge_concurrency)`. One item runs without
+a pool. Only the caller applies results, in item ID order. A 404 waits for a full listing. A failed read stops
+later groups and the push for that target. The shared retry policy still applies within each group.
+
 A pull never lists the whole forge when it can avoid it. The fakes bump `updated_at` on every create, edit, comment and label change.
 - **Conditional pages** (GitHub, Forgejo): `list_issue_pages(cached)` requests the creation-ordered issue pages, each with
   `If-None-Match` set to the cached page's ETag; a 304 (`forge_http.NotModified`, a result, never an error) reuses the

@@ -7,9 +7,12 @@ STATE change (closed, reopened, assignee, deleted) never overrides ledger state 
 titles are flattened to one safe line, bodies lose control characters.
 """
 
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import nullcontext
 from dataclasses import dataclass, field, replace
 from datetime import datetime
 import hashlib
+from itertools import batched
 import re
 from collections.abc import Callable, Collection, Iterable
 
@@ -17,7 +20,7 @@ from qew.forge_text import clean_body, clean_line
 from qew.assignees import assignees_after
 from qew import comment_sync, forge_divergence, label_style, review_sync, instants, page_cache, pull_cursor, sync_plan
 from qew.mirror_types import MirrorRecord, Seen, updated
-from qew.forge import DUPLICATE_MARKER, ForgeError, ForgeRejected, IssueSpec, RemoteIssue, Unsupported, marker_for
+from qew.forge import DUPLICATE_MARKER, ForgeError, ForgeRejected, ForgeUnavailable, IssueSpec, RemoteIssue, Unsupported, marker_for
 from qew.ledger_event import State, valid_actor
 from qew.ledger_item import Item
 from qew.ledger_store import Ledger, Snapshot
@@ -139,30 +142,44 @@ def pull_target(ledger: Ledger, target: Target, full: bool = False, clock: Calla
     return report
 
 
-def pull_items(ledger: Ledger, target: Target, item_ids: Iterable[str]) -> PullReport:
+def pull_items(ledger: Ledger, target: Target, item_ids: Iterable[str], workers: int) -> PullReport:
     """Pull only the named items' issues (one read each): forge-side edits land before the push can overwrite them.
 
-    New issues and deletions are the full pull's job; this is the cheap pass that follows a write.
+    Finish one bounded group of GETs before applying any replies in item order. A failed group prevents
+    the next group from starting. New issues and deletions are handled by a full pull.
     """
     report = PullReport(target.slug)
     report.mode = "items"
     snapshot = ledger.snapshot()
+    jobs = [(item_id, record["number"]) for item_id in sorted(set(item_ids) & set(snapshot.items))
+            for record in ledger.load_mirrors(item_id) if record["_target"] == target.slug and record.get("kind") == "issue"]
+    if not jobs:
+        return report
+
+    def read(number: int) -> RemoteIssue | ForgeError:
+        try:
+            return target.forge.read_issue(number)
+        except ForgeError as error:
+            return error  # collect all retry delays, even if the first failure has none
+
+    width = min(4, workers, len(jobs))
     try:
-        for item_id in sorted(set(item_ids) & set(snapshot.items)):
-            for record in ledger.load_mirrors(item_id):
-                if record["_target"] == target.slug and record.get("kind") == "issue":
-                    try:
-                        issue = target.forge.read_issue(record["number"])
-                    except ForgeRejected as error:
-                        if error.status != 404:
-                            raise
+        with ThreadPoolExecutor(max_workers=width) if width > 1 else nullcontext() as pool:
+            for wave in batched(jobs, width):
+                numbers = [number for _, number in wave]
+                replies = list(pool.map(read, numbers)) if pool else [read(number) for number in numbers]
+                report.retry_after = max((reply.retry_after for reply in replies if isinstance(reply, ForgeUnavailable)), default=0.0)
+                for (item_id, _), reply in zip(wave, replies, strict=True):
+                    if isinstance(reply, ForgeRejected) and reply.status == 404:
                         continue  # a vanished issue is reported by the next full pull
-                    _pull_item(ledger, snapshot, target, report, item_id, issue)
+                    if isinstance(reply, ForgeError):
+                        raise reply
+                    _pull_item(ledger, snapshot, target, report, item_id, reply)
     except Unsupported as error:
         report.skipped.append(error.capability)
     except ForgeError as error:
         report.failures.append(error.detail)
-        report.retry_after = getattr(error, "retry_after", 0.0)
+        report.retry_after = max(report.retry_after, getattr(error, "retry_after", 0.0))
     return report
 
 

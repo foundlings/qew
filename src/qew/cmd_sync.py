@@ -169,7 +169,7 @@ def sync_command(config: Config, wanted: str | None, item: None | str | Sequence
                 ledger.commit_local_baselines(target.slug)  # sync state kept only locally by qew before 6.31 joins the ledger
         # forge-side edits first, so the push cannot overwrite them; an item sync reads only those items' issues
         with trace.phase("pull"):
-            pulled = (pull_items(ledger, target, _touched(ledger, items)) if items and not full
+            pulled = (pull_items(ledger, target, _touched(ledger, items), config.replication.forge_concurrency) if items and not full
                       else pull_target(ledger, target, full=full, clock=clock))
         if pulled.failures or pulled.retry_after:
             failed = True
