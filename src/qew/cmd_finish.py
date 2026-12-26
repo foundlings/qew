@@ -541,6 +541,10 @@ def close(config: Config, reference: str, reason: str | None = None, of: str | N
         if last and last[0].get("reason") == reason and all(last[0].get(k) == v for k, v in link.items()):
             return {"line": f"{item_id} closed ({reason}) (unchanged)", "id": item_id, "state": "closed"}  # a retry
         raise QewError(f"{item_id} is already closed", 2)
+    if moves:
+        from qew import plan_policy
+
+        plan_policy.check_needs(snapshot, moves)
     for dependant, needs in moves.items():
         cmd_items.write_edges(ledger, dependant, snapshot.items[dependant].needs, needs)
     data: JsonObject = {"reason": reason, **link}

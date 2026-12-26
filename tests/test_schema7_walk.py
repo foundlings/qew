@@ -35,8 +35,8 @@ class SchemaSevenWalk(unittest.TestCase):
         self.assertIn("already schema_version 9", world.run("migrate-layout").stdout)
 
     def test_a_ledger_newer_than_this_qew_is_refused_naming_the_upgrade(self) -> None:
-        """Prevents an older qew working on a layout it does not know: schema 10 is refused, and the message says to upgrade."""
-        world = self.ledger(10)
+        """Prevents an older qew working on a layout it does not know: schema 11 is refused, and the message says to upgrade."""
+        world = self.ledger(11)
         result = world.run("list")
         self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
         self.assertIn("upgrade qew", result.stderr)

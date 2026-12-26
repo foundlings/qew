@@ -141,6 +141,10 @@ def set_fields(
             audit.append((item_id, "body", "", "(changed)"))
         proposed[item_id] = item
     graph_rules.validate_edges(proposed, ids)
+    if "needs" in changes:
+        from qew import plan_policy
+
+        plan_policy.check_needs(snapshot, {i: proposed[i].needs for i in ids})
     for item_id in ids:
         if any(entry[0] == item_id for entry in audit):
             raw = ledger.load_item(item_id)

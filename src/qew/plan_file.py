@@ -18,7 +18,7 @@ from qew.ledger_item import title_is_one_line
 
 KINDS = ("epic", "issue", "task")
 # `events` is validated by the importer, `quote` and `approved` by the release rule.
-FIELDS = ("kind", "title", "parent", "needs", "labels", "fields", "priority", "body", "ref", "id", "created", "events", "quote", "approved", "discovered_from", "attachments", "comments")
+FIELDS = ("kind", "title", "parent", "needs", "labels", "fields", "priority", "body", "ref", "id", "created", "events", "quote", "approved", "discovered_from", "attachments", "comments") + plan_terms.FIELDS
 
 
 @dataclass(frozen=True)
@@ -55,7 +55,7 @@ def read_bytes(path: str) -> bytes:
         raise QewError(f"cannot read {path}: {error.strerror}", 2) from None
 
 
-def parse(data: bytes, source: str = "-", *, review: bool = False) -> Plan:
+def parse(data: bytes, source: str = "-") -> Plan:
     try:
         text = data.decode("utf-8")
     except UnicodeDecodeError as error:
@@ -70,7 +70,7 @@ def parse(data: bytes, source: str = "-", *, review: bool = False) -> Plan:
     for number, label, value in objects:
         if not isinstance(value, dict):
             raise QewError(f"{label}: not a JSON object", 2)
-        spec = _checked(value, label, review)
+        spec = _checked(value, label)
         key = spec.get("ref") or f"line-{number}"
         if key in used:
             raise QewError(f"{label}: ref `{key}` is already used by entry {used[key]}", 2)
@@ -104,11 +104,10 @@ def _objects(text: str) -> list[tuple[int, str, object]]:
     return found
 
 
-def _checked(value: JsonObject, label: str, review: bool) -> JsonObject:
-    fields = FIELDS + plan_terms.FIELDS if review else FIELDS
-    unknown = [key for key in value if key not in fields]
+def _checked(value: JsonObject, label: str) -> JsonObject:
+    unknown = [key for key in value if key not in FIELDS]
     if unknown:
-        raise QewError(f"{label}: unknown field `{unknown[0]}` (fields: {', '.join(fields)})", 2)
+        raise QewError(f"{label}: unknown field `{unknown[0]}` (fields: {', '.join(FIELDS)})", 2)
     title = value.get("title")
     if not isinstance(title, str) or not title.strip():
         raise QewError(f"{label}: title must be a non-blank string", 2)
@@ -155,9 +154,9 @@ def _references(spec: JsonObject) -> list[str]:
 KEY_SOURCE = "--key"
 
 
-def single(spec: JsonObject, key: str | None = None, *, review: bool = False) -> Plan:
+def single(spec: JsonObject, key: str | None = None) -> Plan:
     """A one-entry plan for an item given on the command line; with a key, a retry of the same intent adopts the first run."""
-    checked = _checked(spec, "entry 1", review)
+    checked = _checked(spec, "entry 1")
     for reference in _references(checked):
         if reference.startswith("@"):
             raise QewError(f"entry 1: `{reference}` requires a plan file", 2)

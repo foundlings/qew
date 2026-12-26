@@ -7,14 +7,14 @@ import time
 import tomllib
 from pathlib import Path
 
-from qew import ledger_head, trace, pr_audit, pr_links, ledger_layout, attachments, comments, filelock, board_config, ledger_aliases, ledger_graph, ledger_labels, ledger_invariants, stale_claims, text_findings as text_findings_module
+from qew import ledger_head, plan_history, trace, pr_audit, pr_links, ledger_layout, attachments, comments, filelock, board_config, ledger_aliases, ledger_graph, ledger_labels, ledger_invariants, stale_claims, text_findings as text_findings_module
 from qew.errors import QewError
 from qew.graph_rules import PARENT_KINDS
 from qew.jsontypes import JsonObject
 from qew.ledger_aliases import ITEM_FILE
 from qew.code_vcs import Landing
 from qew.evidence_resolve import Resolver
-from qew.ledger_config import LEDGER_FILE, SCHEMA_VERSIONS
+from qew.ledger_config import ACCEPTANCE_SCHEMA, LEDGER_FILE, SCHEMA_VERSIONS
 from qew.ledger_event import Event, State, attachments_after, fold, needs_after, parse_event, parse_event_trusted, valid_actor
 from qew.ledger_ids import sort_key
 from qew.ledger_item import Item, Kind, check_header_values, clean_item_text, parse_item
@@ -72,6 +72,11 @@ def load(ledger: Ledger, verify: bool = False) -> tuple[Snapshot, list[str]]:
                 problems.append(f"{where}: alias {alias} is also an alias of {owners[alias]}")
         events[item.id] = _load_events(files, stem, problems)
         items[item.id] = replace(item, needs=needs_after(item.needs, events[item.id]))
+        if ledger.schema >= ACCEPTANCE_SCHEMA:
+            try:
+                plan_history.current(events[item.id])
+            except QewError as error:
+                problems.append(f"events/{item.id}: {error}")
         result = fold(events[item.id])
         folds[item.id] = result
         if not events[item.id]:

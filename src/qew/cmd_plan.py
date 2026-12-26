@@ -3,7 +3,7 @@
 import argparse
 import json
 
-from qew import ledger_config, ledger_graph, plan_input, plan_review
+from qew import ledger_config, ledger_graph, plan_amend, plan_input, plan_review
 from qew.cmd_items import ledger_for
 from qew.errors import QewError
 from qew.jsontypes import JsonObject
@@ -23,6 +23,7 @@ def register(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> N
     review.add_argument("item", nargs="?", help="local item id or alias")
     review.add_argument("--json", action="store_true", help="machine-readable reviews")
     plan_input.register(review, review=True)
+    plan_amend.register(sub)
     status = sub.add_parser("status", help="roll up the direct children of an epic (every open epic when none is named)")
     status.add_argument("epic", nargs="?", help="epic id or alias")
     status.add_argument("--json", action="store_true", help="machine-readable output")
@@ -33,6 +34,8 @@ def run(arguments: argparse.Namespace) -> bool:
         return False
     if arguments.plan_command == "review":
         plan_review.run(arguments)
+    elif arguments.plan_command == "amend":
+        plan_amend.run(arguments)
     else:
         print(status(ledger_config.load(), arguments.epic, arguments.json))
     return True

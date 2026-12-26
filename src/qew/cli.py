@@ -26,7 +26,7 @@ Read
   qew progress    percent done from roots and selected relationships
   qew board       the offline kanban: seven status columns
   qew triage      review drafts and items missing fields
-  qew plan        review a proposal or show an epic's status
+  qew plan        review or amend terms, or show an epic's status
   qew check       validate the ledger
   qew inbox       one person's waiting drafts and assigned work
   qew export      write items as Markdown files or JSON

@@ -127,7 +127,13 @@ shape prime: additional_context context_bytes schema_version
   A file's `done_when` can also be an ordered array of `{"check":"...","expect":"..."}` pairs.
   JSON schema 1 has `reviews` with `label ref title terms revision missing next counterexample`. Incomplete terms
   yield all rows and exit 2. Malformed plans fail before any rows. A revision identifies proposed terms only.
-  Review neither stores the proposal nor establishes that a check is meaningful or passed.
+  Review never stores terms or certifies a result. On a recorded item the revision is the event ID.
+  A conflict lists the competing `heads` and `alternatives` and returns exit 2.
+- `qew plan amend ITEM --reason TEXT [--from-revision REV]... [--from-file FILE] [--json]` replaces terms on a
+  schema 10 draft or approved item. Supply the review flags or one JSON object of terms only. Omit revisions
+  on a first amendment to legacy work. Otherwise cite every current head, one flag per revision. A stale or
+  partial list refuses without writing. An identical retry by the same actor returns the same revision.
+  Release active work first and reopen terminal items before amendment. JSON returns `id` and `revision`.
 - `qew plan status [EPIC] [--json]`: roll up the direct children of one epic (every open epic when none is named)
   from files: counts `total draft ready blocked claimed closed`, `next` (the lowest priority number then id among
   ready children, never a draft or blocked child), and `completable` (same test as `list --kind epic`) with `complete_command` `qew complete ID`. A draft epic prints `(draft plan)`. Text
@@ -184,7 +190,8 @@ shape prime: additional_context context_bytes schema_version
   non-empty directory, a symbolic link or a ledger with a dangling edge or a cycle is refused before any write.
 - `qew export --json`: print the items as one JSON array that `qew create --from-file` accepts (keys `id kind title
   parent needs labels priority created body`, plus `fields` and `discovered_from` when present). Parents and needs come first when possible. Discovery links never affect order. Exactly one of
-  DIRECTORY and `--json`.
+  DIRECTORY and `--json`. Both formats carry the current proposal only, as plan fields or
+  `items/ID/proposal.json`. Resolve competing revisions before exporting. Import assigns new revision IDs.
 
 
 Scoped views accept item ids, aliases or unique prefixes as roots. `qew graph ADU --tree` follows
@@ -293,8 +300,14 @@ use `--depth 200` or less, or `qew graph ROOT --json` for the flat graph. Totals
   `edge` event per added or removed need, not as a header rewrite, so two branches changing different edges
   merge; other keys rewrite the header with one `field` event each. The files are read back after the write.
   Repeating an edit prints `unchanged`.
+- On schema 10 `qew create` accepts the same acceptance terms as `qew plan review`, including `--scope`,
+  `--review-point` and `--exception REASON`. Explicit terms are independent of the free-form body.
+  Advisory mode warns about missing facts. Required mode refuses before any write, including for drafts and
+  quoted items. It rejects new needs on goals and converting a needed item to a goal. Historical imports
+  without a proposal and new forge imports receive a local capture exception. Imported raw events cannot
+  supply acceptance or review authority. Existing unclassified items keep their original behavior.
 - `qew create ... [--draft] [--discovered-from ITEM] [--where T] [--problem T | --goal T] [--fix T | --approach T]
-  [--done-when T] [--edit] [--json]`: `--draft` files a draft explicitly (with `--quote` it is exit 2). The structured
+  [--done-when T] [--edit] [--json]`: `--draft` files a draft explicitly (with `--quote` it is exit 2). Without an explicit scope the structured
   flags render headed sections (`## Where`, `## Problem`, ...); `--problem`/`--goal` and `--fix`/`--approach` are
   exclusive, and `--body`, `--body-file`, `--edit` and the structured flags give the body one way only. `--discovered-from` stores the origin in the header key
   `discovered_from`; `qew show` mentions it at both ends and it never blocks. A negative `--priority` is exit 2; A body, comment or `set --body` with unmarked
@@ -704,7 +717,9 @@ and which items it covers (`opener`, `items` in its `pr` mirror); a forge's own 
   `--after ID` (letters kinds) counts a letter reserved outside the ledger, such as a phase document, as taken. A plan
   that names a letter id for a letters kind outside `--import` may not jump far past the end of the sequence (more than three
   blocks of two-letter ids), else exit 2 naming the next letter: hand-named ids like PIE after ADF are refused.
-- `qew migrate-layout [--dry-run] [--no-check]`: move a ledger of any older schema straight to the latest (8) in one commit; schema 8 shards the item directories of `items/`, `events/`, `mirrors/` and `baselines/` by the last two characters of the id (`events/_<xx>/<ID>/`; every moved file is journaled so a failure restores the exact tree, a run that stopped half way is finished by running it again, and the structural check of the result (`qew check` without the committed-file pass, since the moved files are not committed yet) is skipped by `--no-check`; the dry run counts the directories; run it once every agent on the ledger runs qew 6.46.0 or newer, which `qew prime`, `qew status` and `qew doctor` say while the ledger is flat); schema 7 declares the committed `baselines/` layout and changes no file but the `schema_version` line (the first whole-target `qew sync` writes the baselines; a qew older than 6.31 refuses the ledger); schema 6 sets `core.untrackedCache` in the git config of a ledger that has a `.git` (a git ledger or a colocated jj one; a hand-run `git status` of foundlings-ledger takes 0.5 s, not 2 s; jj's own snapshot, about 1.1 s, is unaffected) and changes no file but the `schema_version` line; schema 5 adds the item `fields` header key (an existing item file is unchanged, so 4 to 5 only moves the `schema_version` line); schema 4 adds the evidence header: every completed item gets `evidence` from the ids its events cite that still resolve and landed on the target (kept as cited where there is no code repository here), else the typed absence its completion recorded (`no-code`, `children`, or `historical` with the importer's or bulk path's reason). Before that, for schema 1 or 2: each `items/ID.md` becomes `items/ID/item.md` with identical bytes, and the `schema_version` line becomes 3. It refuses (exit 1) when an item already has both paths, and any failure rolls the whole step back. Only a ledger older than 4 waits for other logins' claims (it moves files); 4 to 5 changes the `schema_version` line alone and keeps every claim. The claim check (exit 3, another login holds a claim) and `qew check` run on the result. A ledger already at the latest prints that and changes nothing. Every other command on an older ledger refuses (exit 2) naming this command; a qew older than the layout refuses schema 3. Run it with all writers pushed and quiet: an unpushed edit to an item file in another clone conflicts with the move.
+- `qew migrate-layout --to 10 --acceptance advisory|required [--dry-run] [--no-check]` opts the ledger into
+  the pilot. Upgrade every writer first. Both options are required together. A retry cannot change the policy.
+- `qew migrate-layout [--dry-run] [--no-check]` moves older ledgers to schema 9 without downgrading a pilot. Schema 8 shards the item directories of `items/`, `events/`, `mirrors/` and `baselines/` by the last two characters of the id (`events/_<xx>/<ID>/`; every moved file is journaled so a failure restores the exact tree, a run that stopped half way is finished by running it again, and the structural check of the result (`qew check` without the committed-file pass, since the moved files are not committed yet) is skipped by `--no-check`; the dry run counts the directories; run it once every agent on the ledger runs qew 6.46.0 or newer, which `qew prime`, `qew status` and `qew doctor` say while the ledger is flat); schema 7 declares the committed `baselines/` layout and changes no file but the `schema_version` line (the first whole-target `qew sync` writes the baselines; a qew older than 6.31 refuses the ledger); schema 6 sets `core.untrackedCache` in the git config of a ledger that has a `.git` (a git ledger or a colocated jj one; a hand-run `git status` of foundlings-ledger takes 0.5 s, not 2 s; jj's own snapshot, about 1.1 s, is unaffected) and changes no file but the `schema_version` line; schema 5 adds the item `fields` header key (an existing item file is unchanged, so 4 to 5 only moves the `schema_version` line); schema 4 adds the evidence header: every completed item gets `evidence` from the ids its events cite that still resolve and landed on the target (kept as cited where there is no code repository here), else the typed absence its completion recorded (`no-code`, `children`, or `historical` with the importer's or bulk path's reason). Before that, for schema 1 or 2: each `items/ID.md` becomes `items/ID/item.md` with identical bytes, and the `schema_version` line becomes 3. It refuses (exit 1) when an item already has both paths, and any failure rolls the whole step back. Only a ledger older than 4 waits for other logins' claims (it moves files); 4 to 5 changes the `schema_version` line alone and keeps every claim. The claim check (exit 3, another login holds a claim) and `qew check` run on the result. A ledger already at the latest prints that and changes nothing. Every other command on an older ledger refuses (exit 2) naming this command; a qew older than the layout refuses schema 3. Run it with all writers pushed and quiet: an unpushed edit to an item file in another clone conflicts with the move.
 - `qew migrate-ids --to base35-time [--dry-run]`: rename every item whose id is not a base35-time id (letters, counter, imported) to a
   new base35-time id, ordered by creation, and carry every reference: item headers (`parent needs tracks pr discovered_from`),
   event directories and the ids cited in `edge`, `closed` and link `field` events, mirror directories and pull request

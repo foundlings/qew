@@ -9,7 +9,7 @@ import heapq
 import json
 from pathlib import Path
 
-from qew import cmd_items, cmd_read, graph_rules, ledger_config, ledger_fields, ledger_graph, ledger_labels, untrusted_text
+from qew import cmd_items, cmd_read, graph_rules, ledger_config, ledger_fields, ledger_graph, ledger_labels, plan_file, plan_history, plan_policy, plan_terms, untrusted_text
 from qew.errors import QewError
 from qew.jsontypes import JsonObject
 from qew.ledger_aliases import ITEM_FILE
@@ -83,7 +83,7 @@ def as_specs(snapshot: Snapshot) -> list[JsonObject]:
     ordered: list[JsonObject] = []
     while waiting:
         chosen = ids[heapq.heappop(free)] if free else next(key for key in fallback if key in waiting)
-        ordered.append(_spec(snapshot.items[chosen]))
+        ordered.append({**_spec(snapshot.items[chosen]), **_proposal(snapshot, chosen)})
         del waiting[chosen]
         for dependent in dependents.get(chosen, ()):
             if dependent in waiting:
@@ -91,6 +91,15 @@ def as_specs(snapshot: Snapshot) -> list[JsonObject]:
                 if not waiting[dependent]:
                     heapq.heappush(free, ranks[dependent])
     return ordered
+
+
+def _proposal(snapshot: Snapshot, item_id: str) -> dict[str, object]:
+    if snapshot.ledger.schema < ledger_config.ACCEPTANCE_SCHEMA:
+        return {}
+    current = plan_history.current(snapshot.events[item_id])
+    if current.conflict:
+        raise QewError(f"{item_id}: resolve competing plan revisions before export", 2)
+    return plan_terms.proposal(current.terms) if current.terms else {}
 
 
 def _spec(item: Item) -> JsonObject:
@@ -118,13 +127,17 @@ def write_tree(snapshot: Snapshot, directory: Path) -> int:
     for item_id in ids:
         if not valid_id(item_id):
             raise QewError(f"`{item_id}` is not a valid id", 1)
+    proposals = {i: _proposal(snapshot, i) for i in ids}
     summary = {
         item_id: [{"type": e.type, "at": e.at, "actor": e.actor} for e in snapshot.events[item_id]] for item_id in ids
     }
     try:
         (directory / "items").mkdir(parents=True)
         for item_id in ids:
-            (directory / "items" / item_id).mkdir()
+            folder = directory / "items" / item_id
+            folder.mkdir()
+            if proposals[item_id]:
+                (folder / "proposal.json").write_text(json.dumps(proposals[item_id], indent=2) + "\n", encoding="utf-8")
             (directory / "items" / item_id / ITEM_FILE).write_text(render_item(snapshot.items[item_id]), encoding="utf-8")
         (directory / "events.json").write_text(json.dumps(summary, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     except OSError as error:
@@ -137,7 +150,8 @@ def import_directory(config: Config, directory: str, quote: str | None) -> list[
     verified = require_quote(quote) if quote is not None else None
     ledger = cmd_items.ledger_for(config)
     parsed = _read_tree(Path(directory))
-    existing = ledger.snapshot().items
+    snapshot = ledger.snapshot()
+    existing = snapshot.items
     taken = {i.lower() for i in existing}
     for item in parsed.values():
         if item.id.lower() in taken:
@@ -148,14 +162,31 @@ def import_directory(config: Config, directory: str, quote: str | None) -> list[
             if reference not in combined:
                 raise QewError(f"{name}.md: refers to unknown item {reference}", 2)
     graph_rules.validate_edges(combined, [item.id for item in parsed.values()])
+    mode = plan_policy.policy(ledger)
+    proposals: dict[str, plan_terms.Terms | None] = {}
+    for name in parsed:
+        path = Path(directory) / "items" / name / "proposal.json"
+        if not path.exists() and not path.is_symlink():
+            proposals[name] = plan_policy.imported(ledger).get("terms")
+            continue
+        try:
+            raw: object = json.loads(plan_file.read_bytes(str(path)))
+        except ValueError as error:
+            raise QewError(f"{path}: invalid JSON ({error})", 2) from None
+        if not isinstance(raw, dict) or not raw or raw.keys() - set(plan_terms.FIELDS):
+            raise QewError(f"{path}: expected acceptance terms only", 2)
+        proposals[name] = plan_policy.intake(raw, mode, name)
+    plan_policy.check_needs(snapshot, {item.id: item.needs for item in parsed.values()}, proposals)
     lines = []
     for item_id in sorted(parsed, key=sort_key):
         item = parsed[item_id]
-        ledger.write_item(item)
+        terms = proposals[item_id]
+        extra: plan_policy.Initial = {"terms": terms} if terms is not None else {}
         if verified:
-            ledger.append_event(item.id, "approved", quote=verified)
+            ledger.append_event(item.id, "approved", quote=verified, **extra)
         else:
-            ledger.append_event(item.id, "drafted")
+            ledger.append_event(item.id, "drafted", **extra)
+        ledger.write_item(item)
         lines.append(f"{item.id} {'approved' if verified else 'draft'} {untrusted_text.show(item.title).text}")
     return lines
 

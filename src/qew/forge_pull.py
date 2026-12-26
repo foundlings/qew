@@ -15,7 +15,7 @@ from collections.abc import Callable, Collection, Iterable
 
 from qew.forge_text import clean_body, clean_line
 from qew.assignees import assignees_after
-from qew import comment_sync, forge_divergence, label_style, review_sync, instants, page_cache, pull_cursor, sync_plan
+from qew import comment_sync, forge_divergence, label_style, review_sync, instants, plan_policy, page_cache, pull_cursor, sync_plan
 from qew.mirror_types import MirrorRecord, Seen, updated
 from qew.forge import DUPLICATE_MARKER, ForgeError, ForgeRejected, IssueSpec, RemoteIssue, Unsupported, marker_for
 from qew.ledger_event import State, valid_actor
@@ -426,7 +426,7 @@ def _import_issue(ledger: Ledger, snapshot: Snapshot, target: Target, report: Pu
         "parent": "", "needs": "", "labels": " ".join(labels), "owner": "", "priority": "2", "created": now(),
     }, clean_body(issue.body), "imported issue")
     ledger.write_item(item)
-    ledger.append_event(item_id, "drafted", provenance="forge-import")
+    ledger.append_event(item_id, "drafted", provenance="forge-import", **plan_policy.imported(ledger))
     if not issue.open:
         append_forge_close(ledger, item_id, issue.close_reason)
     _record_timeline(ledger, target, item_id, issue.number)

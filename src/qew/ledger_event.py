@@ -65,6 +65,7 @@ _RULES: dict[str, tuple[tuple[str, ...], tuple[State, ...] | None]] = {
     "claim_confirmed": (("ref",), tuple(State)),
     "claim_lost": (("ref",), tuple(State)),
     "edge": (("op", "need"), tuple(State)),
+    "plan_amended": (("reason", "terms"), tuple(State)),
     # Item attachments (docs/specs/ledger.md, Attachments): names mapped to immutable content-addressed files.
     "attached": (("path", "hash", "blob"), tuple(State)),
     "detached": (("path",), tuple(State)),

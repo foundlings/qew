@@ -136,6 +136,12 @@ to explain why a report must be captured before planning. Review reads local dat
 or `qew plan review --from-file plan.json --json` to see missing facts and next actions. A proposal stays
 unfiled. Review and create both refuse single-item flags alongside `--from-file`.
 
+To opt in, upgrade every writer first. Run `qew migrate-layout --to 10 --acceptance advisory` for warnings or
+choose `required` to reject incomplete new work. Initialization and ordinary migration stay on schema 9.
+On schema 10, file the same proposal with `qew create`. `qew plan review ITEM` shows the stored revision.
+To change a delivery, release it first. Then use `qew plan amend ITEM --from-revision REV --reason TEXT`
+with replacement terms. List each competing revision separately. For a legacy item omit the revision.
+
 ## Commands
 
 Run `qew --help` for the workflow groups and `qew COMMAND --help` for flags; the full contract is

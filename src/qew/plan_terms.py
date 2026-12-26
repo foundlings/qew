@@ -111,3 +111,36 @@ def review(spec: Mapping[str, object]) -> Review:
         return Review(None, missing, "Give a problem or goal, a fixed boundary and a check with its expected result.")
     return Review({"scope": "finishable", "intent": intent, "where": where, "done_when": checks}, [],
                   "Confirm the exclusions and test the checks against a plausible wrong result.")
+
+
+def proposal(terms: Terms) -> dict[str, object]:
+    """Portable facts only. Another ledger assigns its own event and check references."""
+    if terms["scope"] == "exception":
+        return {"exception": terms["reason"]}
+    if terms["scope"] == "goal":
+        return {"scope": "goal", "goal": terms["intent"], "review_point": terms["review_point"]}
+    checks = terms["done_when"]
+    return {"scope": "finishable", "problem": terms["intent"], "where": terms["where"],
+            "done_when": checks[0] if len(checks) == 1 and isinstance(checks[0], str) else checks}
+
+
+def stored(value: object, where: str) -> Terms:
+    """Require the exact normalized structure on disk, including ordered, nonempty checks."""
+    from qew.errors import QewError
+
+    if isinstance(value, dict):
+        scope = value.get("scope")
+        spec: dict[str, object] = {"scope": scope, "goal": value.get("intent")}
+        if scope == "goal":
+            spec["review_point"] = value.get("review_point")
+        elif scope == "exception":
+            spec = {"exception": value.get("reason")}
+        else:
+            checks = value.get("done_when")
+            if isinstance(checks, list) and len(checks) == 1 and isinstance(checks[0], str):
+                checks = checks[0]
+            spec.update(where=value.get("where"), done_when=checks)
+        terms = review(spec).terms
+        if terms is not None and terms == value:
+            return terms
+    raise QewError(f"{where}: invalid acceptance terms", 1)

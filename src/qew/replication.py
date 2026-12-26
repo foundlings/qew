@@ -59,6 +59,8 @@ def after_settle(callback: Callable[[], None]) -> None:
 def verb_for(arguments: argparse.Namespace) -> str | None:
     """The commit verb of a ledger-writing command, or None for reads and non-ledger commands."""
     command: str = arguments.command
+    if command == "plan" and arguments.plan_command == "amend":
+        return "amend"
     if command == "push":
         return "sync"  # the same session, lock and commit as a sync
     if command == "sync":

@@ -6,18 +6,18 @@ name (`source`). An event is written before its item file, so a run killed betwe
 orphan event that the rerun adopts by writing the missing item file.
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import json
 from pathlib import Path
 import re
 from typing import Any
 
-from qew import evidence_backfill, evidence_resolve, attach_batch, comment_batch, graph_rules, ledger_fields, ledger_labels
+from qew import evidence_backfill, evidence_resolve, attach_batch, comment_batch, graph_rules, ledger_fields, ledger_labels, ledger_config, plan_history, plan_policy, plan_terms
 from qew.cmd_items import ledger_for
 from qew.errors import QewError
 from qew.jsontypes import JsonObject
 from qew.ledger_config import Config
-from qew.ledger_event import Event, State, fold, parse_event
+from qew.ledger_event import Event, State, fold, needs_after, parse_event
 from qew.ledger_ids import LETTER_JUMP, letter_rank, letters_head, next_id, valid_id
 from qew.ledger_item import DEFAULT_PRIORITY, Item, Kind, from_header
 from qew.ledger_store import Ledger, Snapshot, actor, now
@@ -54,6 +54,7 @@ class Planned:
     item: Item
     release: Release
     events: list[Event] | None  # imported history, else None
+    terms: plan_terms.Terms | None
     adopted: str | None = None  # None (new), "item" (already complete) or "events" (orphan events, item file missing)
     attachments: tuple[attach_batch.Request, ...] = ()  # files the plan entry brings along
     comments: tuple[comment_batch.Row, ...] = ()  # discussion the plan entry brings along
@@ -160,6 +161,8 @@ def _import_events(item: Item, spec: JsonObject, as_author: str = "") -> list[Ev
     for index, entry in enumerate(raw):
         if not isinstance(entry, dict):
             raise QewError(f"{item.id}: event {index} is not an object", 2)
+        if entry.get("type") in ("plan_amended", "observation") or any(key in entry for key in ("terms", "reviewed_revision", "observations")):
+            raise QewError(f"{item.id}: imported event {index} cannot grant acceptance or review authority", 2)
         events.append(parse_event(f"{index:06d}", json.dumps(_credit(entry, as_author)), f"{item.id} event {index}"))
     folded = fold(events)
     if folded.errors:
@@ -222,6 +225,7 @@ def prepare(
         # `@ref` names an entry; a bare id may be an item already in the ledger or an explicit `id` of this plan.
         return ids[value[1:]] if value.startswith("@") else ledger.resolve(value, list(dict.fromkeys(existing + list(ids.values()))))
 
+    mode = plan_policy.policy(ledger)
     planned: list[Planned] = []
     for entry in plan.entries:
         spec = entry.spec
@@ -248,22 +252,51 @@ def prepare(
         if entry.key in adopted:
             how = "item" if present else "events"
             item = present or item
+        terms = None
+        if how == "events" and mode is not None:
+            # An interrupted plan already committed the revision and its creation instant.
+            original = ledger.load_events(item.id)
+            state = plan_history.current(original)
+            if state.conflict:
+                raise QewError(f"{item.id}: competing plan revisions on an incomplete item", 1)
+            terms = state.terms
+            if not original:
+                raise QewError(f"{item.id}: missing creation event during plan adoption", 1)
+            if not spec.get("created"):
+                item = replace(item, created=original[0].at)
+        if how is None:
+            if import_events and not any(key in spec for key in plan_terms.FIELDS):
+                terms = plan_policy.imported(ledger).get("terms")
+            else:
+                terms = plan_policy.intake(spec, mode, f"{entry.label} ({entry.key})")
         planned.append(
             Planned(
                 entry,
                 item,
                 Drafted() if import_events else _release(entry, default_quote, draft),
                 _import_events(item, spec, as_author) if import_events else None,
+                terms,
                 how,
                 tuple(attach_batch.Request(item.id, Path(row["source"]), row.get("name"), entry.label) for row in spec.get("attachments", [])),
                 tuple(comment_batch.row(raw, item.id, f"{entry.label} comment {n}") for n, raw in enumerate(spec.get("comments", []), 1)),
             )
         )
     fresh = {p.item.id: p.item for p in planned}
+    if import_events and mode == "required":
+        aliases = ledger.aliases()
+        for p in planned:
+            needs = needs_after(p.item.needs, p.events or [])
+            if not all(isinstance(n, str) for n in needs):
+                raise QewError(f"{p.entry.label}: an imported edge needs an item id", 2)
+            fresh[p.item.id] = replace(p.item, needs=tuple(aliases.canonical(n) for n in needs))
     if all(not item.needs and not item.parent and item_id not in snapshot.items for item_id, item in fresh.items()):
         graph_rules.validate_edges(fresh, list(fresh))  # new items with no edge cannot join a cycle: the ledger is not read for them
     else:
         graph_rules.validate_edges(_edge_view(snapshot, fresh), list(fresh))
+    if mode == "required":
+        proposed = {p.item.id: p.terms for p in planned if p.adopted != "item"}
+        added = {key: fresh[key].needs for key in proposed if fresh[key].needs}
+        plan_policy.check_needs(snapshot, added, proposed)
     attach_batch.plan(ledger, [request for p in planned for request in p.attachments])  # refuse a bad file before any write
     comment_batch.plan(ledger, [found for p in planned for found in p.comments])  # and a bad comment
     return planned
@@ -318,11 +351,16 @@ def apply(
             continue
         if p.events is not None:
             ledger.write_item(p.item)
-            for event in p.events:
-                ledger.append_event(p.item.id, event.type, at=event.at, by=event.actor, **event.data)
+            for index, event in enumerate(p.events):
+                data = {**event.data, "terms": p.terms} if index == 0 and p.terms else event.data
+                ledger.append_event(p.item.id, event.type, at=event.at, by=event.actor, **data)
             continue
         if p.adopted != "events":
-            extra = {"plan": plan.digest, "key": p.entry.key, "source": plan.source} if mark else {}
+            extra: JsonObject = {"plan": plan.digest, "key": p.entry.key, "source": plan.source} if mark else {}
+            if p.terms is not None:
+                extra["terms"] = p.terms
+            if ledger.schema >= ledger_config.ACCEPTANCE_SCHEMA and not p.entry.spec.get("created"):
+                extra["at"] = p.item.created
             match p.release:
                 case Quoted(quote):
                     ledger.append_event(p.item.id, "approved", quote=quote, **extra)
