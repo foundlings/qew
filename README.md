@@ -151,7 +151,7 @@ An inspection can cite `--proof "report.md, table 2"` instead of code. Qew store
 Keep separate discoveries on their own items with `--discovered-from`. Add a need only if the agreed result depends on it.
 
 ```sh
-qew evidence ITEM --change ID --pass-check 1 "Both adapters have zero remaining sites"
+qew evidence ITEM --change ID --pass-check 1 "Repeated census at R matched the report exactly, including both empty lists"
 qew complete ITEM
 ```
 

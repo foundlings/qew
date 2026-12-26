@@ -1,7 +1,7 @@
 # What would convince a second agent that this is done?
 
-**Proposal for Qew 7.2.42, tracked in epic `046vt9dbg`.** The pilot is awaiting approval. Only the rehearsal below uses
-today's commands. The [Python review](python-review-7242.md) records the observations behind the design.
+**Implemented in 7.3.0, tracked in epic `046vt9dbg`.** See the [five trials](acceptance-trials-730.md)
+and [current syntax](../specs/commands.md). The rehearsal records 7.2.42 behavior. The [Python review](python-review-7242.md) records the observations behind the design.
 
 The useful question at intake is **what could I promise for a fixed price?** Keep the long-term direction and commit to a
 bounded result. A change ID establishes what landed. A check written before starting establishes what to look for. An
@@ -97,24 +97,24 @@ a reason and review again. Do not count a weaker check as the original success.
 
 ## Implementation slices
 
-All commands and data below are proposed. Build behind the existing command and ledger boundaries with stdlib only. Each
+The examples below preserve the original proposal. Build behind the existing command and ledger boundaries with stdlib only. Each
 slice starts with a failing command walk and a separate passing change. Include help, README and command spec in the slice
 that changes the interface. Run the changed gate per slice and the full gate for the trial. Stop after the trial report.
 Changing defaults is a separate decision.
 
 ### Phase 1 · Review without writing · A1 `046vt9dfb`
 
-- [ ] Accept an item or proposed plan in a read-only review. Share normalization with direct creation, JSON Lines, arrays
+- [x] Accept an item or proposed plan in a read-only review. Share normalization with direct creation, JSON Lines, arrays
       and dry run. Report line or ref, missing fact and next action in text and machine output. Keep the existing whole-file
       validation before writes. Reject mixed file and single-item inputs.
-- [ ] Exercise both direct and file input with a goal, an inventory, a manual checklist, missing intent, missing boundary,
+- [x] Exercise both direct and file input with a goal, an inventory, a manual checklist, missing intent, missing boundary,
       whitespace-only check, missing expectation and an exception without a reason. Include a bad final entry, literal
       shell-looking text and Markdown containing a fake heading. No writes, code execution or forge calls. Keep `--body`
       free-form.
 
 ### Phase 2 · Preserve the agreement · A2 `046vt9dks`
 
-- [ ] After A1 and R6, define one typed representation. Use a goal with intent and review point, a finishable scope with
+- [x] After A1 and R6, define one typed representation. Use a goal with intent and review point, a finishable scope with
       intent, boundary and ordered checks, or an exception with reason. Unclassified old items retain legacy behavior. For a
       direct item, one done-when sentence can describe both the check and expected result. For a file, allow the same
       shorthand or explicit pairs. The following example uses one pair.
@@ -135,59 +135,59 @@ Changing defaults is a separate decision.
 }
 ```
 
-- [ ] Store authoritative terms on the first ledger event. Append revisions with predecessor, reason and actor. Reference a
+- [x] Store authoritative terms on the first ledger event. Append revisions with predecessor, reason and actor. Reference a
       check by revision and ordinal. Render from those facts. Never parse edited bodies, comments, labels or forge
       checkboxes back into terms. A competing revision stays a visible conflict until an explicit resolution references
       both. No shared mutable planning file.
-- [ ] Coordinate a schema and minimum-reader boundary before writing new event types. Refuse old writers on upgraded
+- [x] Coordinate a schema and minimum-reader boundary before writing new event types. Refuse old writers on upgraded
       ledgers. Cover all kinds, aliases, retries, interrupted adoption, two-clone edits, JSON round trips and old fixtures.
       Transfer proposed terms only, never transfer review authority or passing observations as fresh proof. Historical
       imports remain historical. Keep enforcement disabled until all write paths are covered.
 
 ### Phase 3 · Review at claim time · A3 `046vt9doo`
 
-- [ ] Use one eligibility decision for execution, with specific reasons for missing review, conflicting revision or goal.
+- [x] Use one eligibility decision for execution, with specific reasons for missing review, conflicting revision or goal.
       Keep dependency eligibility, explicit epic claims and existing external gate semantics distinct. Return the reviewed
       revision in the start receipt. Keep the contract readable through `show`.
-- [ ] Check direct start, offline, takeover, staged needs, batch, epic cascade and PR auto-claim. Validate the whole
+- [x] Check direct start, offline, takeover, staged needs, batch, epic cascade and PR auto-claim. Validate the whole
       proposed claim set before arbitration or PR creation and recheck the revision under the write lock. A stale review
       refuses without a new claim. Explain any PR already created in a race using the existing recovery path. Preserve
       claims in flight before adoption.
 
 ### Phase 4 · Record results · A4 `046vt9dsh`
 
-- [ ] Add an observation to the evidence flow. Record the check reference, actual result, pass or fail, actor and proof
+- [x] Add an observation to the evidence flow. Record the check reference, actual result, pass or fail, actor and proof
       reference. Support one submission for multiple checks. A passed checkbox alone is insufficient. A manual check may
       cite a document location or attached report. Never execute supplied commands. Keep jj change IDs and Git ancestry
       checks.
-- [ ] Match results to the selected evidence and resolved commit, or the explicit non-code delivery. Reopening, replacing
+- [x] Match results to the selected evidence and resolved commit, or the explicit non-code delivery. Reopening, replacing
       terms, retracting proof or rewriting the cited commit requires fresh affected results. Keep earlier attempts readable.
       Show missing or failed checks and refuse until all pass. Repeat success is idempotent.
-- [ ] Test direct and batch completion, delivered-by, repair and takeover. Preserve explicit historical, superseded and
+- [x] Test direct and batch completion, delivered-by, repair and takeover. Preserve explicit historical, superseded and
       quoted exceptions as visibly distinct dispositions, never verified passes. Missing or malformed facts fail loudly. A
       failed row must leave a bulk operation untouched.
 
 ### Phase 5 · Close the right items · A5 `046vt9duu`
 
-- [ ] After R3 and R5, apply the same decision in PR preflight, merge, offline land, repair, divergence acceptance and
+- [x] After R3 and R5, apply the same decision in PR preflight, merge, offline land, repair, divergence acceptance and
       automatic parent completion. An epic with terminal children awaits its own checks. A goal stays open. Count closed
       children separately from delivered ones.
-- [ ] Check a union with a shared need and all three roles. A partial contribution may merge as `remains`. Only `closes`
+- [x] Check a union with a shared need and all three roles. A partial contribution may merge as `remains`. Only `closes`
       promises acceptance. A known missing result blocks that promise before merge. A race after merge produces a named
       pending item. Retry after observation finishes it exactly once. Imported forge text cannot attest a check.
 
 ### Phase 6 · Resume without guessing · A6 `046vt9e1e`
 
-- [ ] After R4, show scope, outstanding checks, proof and next action on explicit reads. Keep compact surfaces to counts and
+- [x] After R4, show scope, outstanding checks, proof and next action on explicit reads. Keep compact surfaces to counts and
       IDs. Reuse triage, plan status and the existing stale and pending reports. Keep bounded hooks free of bodies and
       commands from items. Include a valid claimed epic without calling it a contradiction.
-- [ ] Simulate two sessions with a release, a discovery, a partial PR, an actual blocker and a changed revision. The second
+- [x] Simulate two sessions with a release, a discovery, a partial PR, an actual blocker and a changed revision. The second
       agent can identify the next missing result and the excluded work from the ledger alone. No auto-release, background
       reminder service or idle timeout that changes ownership.
 
 ### Phase 7 · Decide from five trials · A7 `046vt9e2q`
 
-- [ ] Run each row in a disposable ledger, starting the second session without chat history. Log exact commands, item IDs,
+- [x] Run each row in a disposable ledger, starting the second session without chat history. Log exact commands, item IDs,
       expected and actual outcome, extra interactions and proof IDs. Include one real Qew maintenance slice from the review
       in the trial if implemented. Keep the fixed five cases.
 
@@ -199,6 +199,6 @@ Changing defaults is a separate decision.
 | Scope drift | Independent discovery does not block. A real blocker does. The next session resumes from the recorded gap. |
 | Epic and partial PR | Remains stays open with no false completion hint. A finite epic awaits its own check. A goal survives its last child. |
 
-- [ ] Recommend adoption only if all five match, legacy walks and the full gate pass, and normal single-check work needs no
+- [x] Recommend adoption only if all five match, legacy walks and the full gate pass, and normal single-check work needs no
       separate human approval or standalone review write. Otherwise report the failing rows and recommend holding the
       rollout. The report itself finishes the trial either way.
