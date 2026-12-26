@@ -4,10 +4,14 @@ Adversary: ensure for one target rewriting another's board record, a `select`
 of one target applied to the next, and cards placed on the wrong board.
 """
 
+import contextlib
 import hashlib
+import io
 import unittest
 
 from qew import ledger_config
+from qew.errors import QewError
+from qew.forge import ForgeUnavailable, Unsupported
 from qew.cmd_project import ensure
 from qew.cmd_sync import sync_command
 from tests.ledger_harness import World
@@ -50,6 +54,24 @@ class TargetIsolationWalk(unittest.TestCase):
         sync_command(self.config, None, None, False, build=self.build)
         self.assertEqual(self.forges["a.example"].count("place"), 1)
         self.assertEqual(self.forges["b.example"].count("place"), 1)
+
+    def test_failed_listing_stops_only_its_target_even_without_a_retry_delay(self) -> None:
+        self.world.create("--kind", "epic", "--title", "E")
+        a, b = self.forges["a.example"], self.forges["b.example"]
+        for delay in (0, 30):
+            with self.subTest(delay=delay):
+                a.raise_on["list"] = ForgeUnavailable("listing unavailable", retry_after=delay)
+                output = io.StringIO()
+                with contextlib.redirect_stdout(output), self.assertRaises(QewError):
+                    sync_command(self.config, None, None, False, build=self.build, full=True)
+                self.assertFalse(a.issues)
+                self.assertEqual(len(b.issues), 1)
+                self.assertIn("pull failed", output.getvalue())
+                if delay:
+                    self.assertIn("retry after 30s", output.getvalue())
+        a.raise_on["list"] = Unsupported("listing")
+        sync_command(self.config, None, None, False, build=self.build, full=True)
+        self.assertEqual(len(a.issues), 1, "unsupported capabilities remain distinct from failed reads")
 
     def test_select_is_per_target(self) -> None:
         """Target B selects epics only; target A, with no select, still mirrors the plain issue."""
