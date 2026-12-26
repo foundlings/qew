@@ -75,7 +75,7 @@ shape prime: additional_context context_bytes schema_version
   `blocked_by` (unmet needs), `blocking`, `children`, `parent`. An epic also gets `children_open`,
   `children_done`, `children_drafts` and `completable`, a text `progress: 0/3 completed, 2 drafts` line (plus
   `(draft epic)`), `next` (its highest-priority ready child, text `next: ID pN title`) and
-  `complete_command` (null unless the epic is claimed with every child completed or closed). `text_findings`
+  `complete_command` (null unless the epic is claimed, ungated, with all needs completed and every child completed or closed). `text_findings`
   lists hidden-text findings of the title, body, labels and comments; a title with any is withheld in rows.
   A `tracks:` or `pr:` link prints `KEY: ID URL...`, the linked item's forge URLs read from its `mirrors/` files (header values
   are ledger ids only; `check` flags a URL, a forge number or an unknown id there).
@@ -91,8 +91,8 @@ shape prime: additional_context context_bytes schema_version
   body of each non-draft item (JSON `body`): the explicit inspection; no other list prints bodies.
   A claimed row carries `stale` and a text marker when its recorded pull request merged; `qew check` notes
   `claimed but its pull request merged: IDS (fix: qew land N)`.
-  `qew list --kind epic` rows carry `children_open`, `children_done`, `completable` (not closed or completed, at
-  least one child, none open) and, only when completable and the title was not rewritten, `-> qew complete ID`;
+  `qew list --kind epic` rows carry `children_open`, `children_done`, `completable` (claimed, ungated, all needs completed,
+  at least one child, none open) and, only when completable and the title was not rewritten, `-> qew complete ID`;
   closed epics are left out unless `--state`/`--work-state` asks for them.
 - `qew ready [ROOT ...] [--by-priority | --by-dependents] [--limit N] [--json]`: at most 30 items by default, `--limit 0` for all; a cut is reported as
   `truncated` with `total` in JSON and on stderr. A negative or non-integer limit is a usage error (exit 2).
@@ -119,8 +119,7 @@ shape prime: additional_context context_bytes schema_version
   `--json` prints one nested tree per root per line: `id kind title work_state counts leaves done total percent stage_percent children`. `list --json` rows carry `parent`.
 - `qew plan status [EPIC] [--json]`: roll up the direct children of one epic (every open epic when none is named)
   from files: counts `total draft ready blocked claimed closed`, `next` (the lowest priority number then id among
-  ready children, never a draft or blocked child), and `completable` (non-draft epic, at least one child, every
-  child completed or closed) with `complete_command` `qew complete ID`. A draft epic prints `(draft plan)`. Text
+  ready children, never a draft or blocked child), and `completable` (same test as `list --kind epic`) with `complete_command` `qew complete ID`. A draft epic prints `(draft plan)`. Text
   is `ID state title` then `N/M closed` (`, K drafts` only when K > 0). A non-epic or unknown id is exit 2; a
   dangling need or illegal event order is exit 1 with no rollup. `--json` has `schema_version` 1.
 - `qew check --stale-claims [--hours N] [--json]`: instead of the validation, the claimed items no one is visibly working (the claim identity is shared, so `claimed` proves no worker): no open pull request (a draft counts) covers the item, no commit in the last N hours (default 24) cites it in a `Refs:` trailer (`git log --all`), and neither it nor any descendant has a ledger event in that window. One line per item, longest idle first (`ID kind owner idle H h (last TIME): title`), `--json`: `{stale_claims: [{item, kind, owner, title, last, hours}], hours, schema_version}`. Read-only: no forge. `--hours` without `--stale-claims` is exit 2.
@@ -418,7 +417,7 @@ use `--depth 200` or less, or `qew graph ROOT --json` for the flat graph. Totals
   `--no-commit WHY` completes without code for work delivered outside the repository, only when no evidence exists
   (exactly one of landed evidence or `--no-commit`); `qew check` counts these as `completed without code: N`.
   An epic needs at least one child and no evidence. When a completion or a close finishes the last open child of
-  an epic that has at least one completed child, the epic completes in the same command (`children_finished`) unless someone holds the epic, who completes it; a
+  an approved, unclaimed, ungated epic with all needs completed and at least one completed child, the epic completes in the same command (`children_finished`). A
   failure of that step is a warning naming `qew complete EPIC` and the command still exits 0.
 - `qew close ITEM --reason not_planned|duplicate|superseded [--of ITEM | --by ITEM] [--repoint | --leave-dependants] [--note TEXT] [--json]`:
   `duplicate` needs `--of` (the original), `superseded` needs `--by` (the replacement), `not_planned` takes neither;

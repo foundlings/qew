@@ -1,6 +1,8 @@
 """Derived structure: reverse edges, cycles, readiness. Nothing here is stored."""
 
 
+from enum import Enum, auto
+
 from qew.errors import QewError
 from qew.ledger_event import State
 from qew.ledger_ids import sort_key
@@ -29,6 +31,40 @@ def blockers(snapshot: Snapshot, item_id: str) -> list[str]:
         for need in snapshot.items[item_id].needs
         if need not in snapshot.items or state_of(snapshot, need) != State.COMPLETED
     ]
+
+
+def completion_refusal(snapshot: Snapshot, item_id: str, kids: list[str]) -> str | None:
+    """Common structural checks for a claim holder and the automatic parent cascade."""
+    unmet = blockers(snapshot, item_id)
+    if unmet:
+        return f"cannot complete {item_id}: it needs {' '.join(unmet)} completed first"
+    if GATED_LABEL in snapshot.items[item_id].labels:
+        return gated_refusal(item_id)
+    open_kids = [k for k in kids if snapshot.folds[k].state not in (State.COMPLETED, State.CLOSED)]
+    if open_kids:
+        count = f"{len(open_kids)} open child{'ren' if len(open_kids) != 1 else ''}"
+        return f"cannot complete {item_id}: {count}, unfinished children {' '.join(open_kids)}"
+    if not kids and snapshot.items[item_id].kind == Kind.EPIC:
+        return f"cannot complete {item_id}: an epic with no children has no completed work; close it"
+    return None
+
+
+class EpicCompletion(Enum):
+    WAIT = auto()
+    AUTOMATIC = auto()
+    HOLDER = auto()
+
+
+def epic_completion(snapshot: Snapshot, item_id: str, kids: list[str]) -> EpicCompletion:
+    """Only a holder may decide to finish an epic when every child was dropped."""
+    state = state_of(snapshot, item_id)
+    if state not in (State.APPROVED, State.CLAIMED) or completion_refusal(snapshot, item_id, kids):
+        return EpicCompletion.WAIT
+    if state == State.CLAIMED:
+        return EpicCompletion.HOLDER
+    if any(state_of(snapshot, kid) == State.COMPLETED for kid in kids):
+        return EpicCompletion.AUTOMATIC
+    return EpicCompletion.WAIT
 
 
 def staged(snapshot: Snapshot, item_id: str) -> set[str]:

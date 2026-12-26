@@ -252,11 +252,10 @@ def _plain(text: str) -> str:
 def _epic_facts(snapshot: Snapshot, item_id: str, kids: list[str]) -> JsonObject:
     """Draft count, the next workable child and the completion command (None unless it would be accepted)."""
     progress = read_view.epic_progress(snapshot, item_id)
-    claimed = snapshot.folds[item_id].state == State.CLAIMED
     ready = [k for k in ledger_graph.ready(snapshot) if snapshot.items[k].parent == item_id]
     facts: JsonObject = {
         "children_drafts": sum(1 for k in kids if snapshot.folds[k].state in (None, State.DRAFT)),
-        "complete_command": f"qew complete {item_id}" if claimed and progress["completable"] else None,
+        "complete_command": f"qew complete {item_id}" if progress["completable"] else None,
     }
     if ready:
         first = snapshot.items[ready[0]]

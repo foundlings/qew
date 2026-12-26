@@ -67,7 +67,7 @@ def rollup(snapshot: Snapshot, epic_id: str) -> JsonObject:
     if state is None:  # _loud refused this already
         raise QewError(f"{epic_id} has no events; run `qew check`", 1)
     draft = state == State.DRAFT
-    completable = not draft and counts["total"] > 0 and counts["closed"] == counts["total"]
+    completable = ledger_graph.epic_completion(snapshot, epic_id, kids) == ledger_graph.EpicCompletion.HOLDER
     return {
         "id": epic_id,
         "title": epic.title,
