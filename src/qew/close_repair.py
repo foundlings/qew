@@ -7,7 +7,7 @@ so the forge's current reason is no evidence. The first `closed` entry of the is
 from dataclasses import dataclass
 from collections.abc import Callable
 
-from qew import ledger_config
+from qew import ledger_config, plan_claim
 from qew.forge import Forge, Unsupported
 from qew.ledger_config import Config, Mirror
 from qew.ledger_event import State
@@ -27,7 +27,7 @@ def candidates(ledger: Ledger) -> list[str]:
     snapshot = ledger.snapshot()
     found = []
     for item_id, folded in snapshot.folds.items():
-        if folded.state != State.CLOSED:
+        if folded.state != State.CLOSED or plan_claim.agreement(snapshot, item_id).heads:
             continue
         closes = [e for e in snapshot.events[item_id] if e.type == "closed"]
         if closes and closes[-1].get("provenance") == "forge-import" and closes[-1].get("reason") == "not_planned":

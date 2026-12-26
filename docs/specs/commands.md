@@ -456,8 +456,9 @@ use `--depth 200` or less, or `qew graph ROOT --json` for the flat graph. Totals
   actor's claim after the same proof and records `taken_over_from` (nothing to take over is exit 2).
   `--no-commit WHY` completes without code for work delivered outside the repository, only when no evidence exists
   (exactly one of landed evidence or `--no-commit`); `qew check` counts these as `completed without code: N`.
-  An epic needs at least one child and no evidence. When a completion or a close finishes the last open child of
-  an approved, unclaimed, ungated epic with all needs completed and at least one completed child, the epic completes in the same command (`children_finished`). A
+  An epic needs at least one child. With explicit terms it waits for its own reviewed claim and manual results.
+  Without terms, when a completion or a close finishes the last open child of an approved, unclaimed, ungated epic
+  with all needs completed and at least one completed child, the epic completes in the same command (`children_finished`). A
   failure of that step is a warning naming `qew complete EPIC` and the command still exits 0.
 - `qew close ITEM --reason not_planned|duplicate|superseded [--of ITEM | --by ITEM] [--repoint | --leave-dependants] [--note TEXT] [--json]`:
   `duplicate` needs `--of` (the original), `superseded` needs `--by` (the replacement), `not_planned` takes neither;
@@ -821,3 +822,12 @@ A missing or failed result prevents completion. Record fresh results after chang
 retracting evidence or rewriting its commits. To replace evidence after completion, reopen the delivery first.
 A bulk or delivered-by completion with code requires matching observed changes that landed. Historical and
 superseded dispositions remain explicit exceptions. A batch cannot silently promote a missing check to a pass.
+
+Both merge checks and the actual merge require each `closes` item with terms to be open with current passing results.
+For code, the results must cite one evidence event whose resolved commits all belong to that PR head.
+Change a finished item's link to `--related` or remove it. Ledger-only
+preflight warns if it cannot check the head locally and still checks the results. `remains` and `related`
+make no delivery promise. Landing checks again against the target, including offline and during repair.
+A failure after merge leaves the item open with a recorded reason. After recording fresh observations,
+retry `qew land NUMBER` or `qew repair-landings`. Accepting a forge completion uses the same completion gate.
+`repair-closes` only restores historical imports without terms. Forge text never supplies a check result.

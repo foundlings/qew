@@ -5,7 +5,7 @@ Pure over the ledger and the code repo: it never calls a forge.
 
 from collections.abc import Sequence
 
-from qew import code_vcs, ledger_graph
+from qew import code_vcs, ledger_graph, observations, plan_claim
 from qew.errors import QewError
 from qew.ledger_config import Config
 from qew.ledger_event import Event, State
@@ -76,3 +76,50 @@ def refuse_missing_evidence(config: Config, snapshot: Snapshot, record: PrRecord
         raise QewError(
             f"pr #{record.number} head {head_sha[:12]} is not covered by recorded evidence of {' '.join(missing)} ({hints})", 2
         )
+
+
+def require_declared(config: Config, snapshot: Snapshot, record: PrRecord, head_sha: str) -> None:
+    """Only a closes declaration promises delivery. Recheck each member against its own head."""
+    if record.closing is None:
+        return
+    with code_vcs.remembering():
+        for item in record.closing:
+            require_results(config, snapshot, item, head_sha)
+
+
+def require_results(config: Config, snapshot: Snapshot, item: str, head_sha: str | None, *, landed: bool = False) -> list[str] | None:
+    """Return the observed changes, [] for an epic or None for legacy work. Only offline preflight may lack a head."""
+    agreement = plan_claim.agreement(snapshot, item)
+    if not agreement.heads:
+        return None
+    if why := plan_claim.refusal(agreement):
+        raise QewError(f"cannot complete {item}: {why}", 2)
+    folded = snapshot.folds[item]
+    if folded.state in CLOSED_STATES:
+        raise QewError(f"{item} is already finished. Change its link to --related or remove it before merging", 2)
+    if folded.state != State.CLAIMED:
+        raise QewError(f"cannot complete {item}: claim the reviewed delivery first", 2)
+    if snapshot.items[item].kind == Kind.EPIC:
+        observations.require(snapshot, item)
+        return []
+    # All checks must cite one event, so the first check identifies the only possible candidate.
+    first = observations.latest(snapshot, item, agreement).get(1)
+    ref = first[0].get("evidence_ref") if first else None
+    event = next((e for e in folded.evidence if e.id == ref), None)
+    if event is None:
+        raise QewError(f"cannot complete {item}: record passing results on the pull request's changes with qew evidence", 2)
+    vcs = code_vcs.detect(config.root)
+    if event.get("vcs") != vcs:
+        raise QewError(f"cannot complete {item}: evidence uses {event.get('vcs')} but this checkout is {vcs}", 3)
+    if head_sha is not None and not code_vcs.valid_change(vcs, head_sha):
+        raise QewError(f"cannot complete {item}: invalid pull request head", 4)
+    changes: list[str] = event.get("change_ids")
+    try:
+        commits = observations.resolve(config, changes, landed=landed)
+        if head_sha is not None and not all(commit == head_sha or code_vcs.is_ancestor(config.root, vcs, commit, head_sha)
+                                            for commit in commits):
+            raise QewError(f"observed changes do not all belong to head {head_sha[:12]}", 2)
+    except QewError as error:
+        raise QewError(f"cannot complete {item}: {error}", error.exit_code) from error
+    observations.require(snapshot, item, event, commits)
+    return changes

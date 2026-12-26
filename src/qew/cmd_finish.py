@@ -434,7 +434,9 @@ def complete(config: Config, reference: str, reason: str | None = None, take_ove
             raise QewError(f"{item_id} is an epic: it needs children, not code, so --no-commit does not apply", 2)
         if absent is not None:
             raise QewError(f"{item_id} is an epic: its evidence is its children, so --absent does not apply", 2)
-        data["absent"], data["absent_reason"] = "children", f"all {len(kids)} children completed"
+        completed = sum(snapshot.folds[kid].state == State.COMPLETED for kid in kids)
+        count = f"{completed} completed, {len(kids) - completed} closed" if completed < len(kids) else f"all {len(kids)} children completed"
+        data["absent"], data["absent_reason"] = "children", count
     elif no_commit is not None or absent is not None:
         if snapshot.folds[item_id].evidence:
             raise QewError(f"{item_id} has evidence recorded: complete it on that proof, or drop --no-commit and --absent", 2)

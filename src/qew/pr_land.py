@@ -15,7 +15,7 @@ from qew.ledger_config import Config
 from qew.ledger_event import State
 from qew.ledger_item import Kind
 from qew.ledger_store import Snapshot, actor, ledger_for
-from qew.pr_gate import evidence_covers
+from qew.pr_gate import evidence_covers, require_results
 from qew.pr_record import CLOSED_STATES, PrRecord
 
 PendingKind = Literal["held", "open", "failed"]
@@ -147,7 +147,15 @@ def _land_one(config: Config, member: Member, item_id: str, changes: list[str], 
         report.pending.append(Pending(item_id, number, f"is claimed by {folded.owner}: `{fix} --integrator --reason TEXT` if you merged it, or `qew complete {item_id} --take-over --reason TEXT`", "held", folded.owner or ""))
         return
     takeover = f"integrator landed pr #{number} (held by {folded.owner}): {integrator}" if not mine and integrator is not None else None
-    if snapshot.items[item_id].kind != Kind.EPIC and not (evidence_covers(config, folded.evidence, member.head_sha) and cmd_finish.evidence_completes(config, snapshot, item_id)):  # head cited in an event with an id in no repository covers it yet completes nothing
+    try:
+        reviewed = require_results(config, snapshot, item_id, member.head_sha, landed=True)
+    except QewError as error:
+        report.pending.append(Pending(item_id, number, str(error), "failed"))
+        return
+    if reviewed is not None:
+        changes = reviewed
+    elif snapshot.items[item_id].kind != Kind.EPIC and not (evidence_covers(config, folded.evidence, member.head_sha)
+                                                          and cmd_finish.evidence_completes(config, snapshot, item_id)):
         if not changes:
             report.pending.append(Pending(item_id, number, f"has no evidence on {config.target}: none of this pull request's changes is an ancestor of it yet (fetch, then `{fix}`)", "open"))
             return
