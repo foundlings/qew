@@ -15,7 +15,7 @@ import json
 from pathlib import Path
 import re
 import sys
-from typing import Any
+from typing import TypedDict
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -32,7 +32,48 @@ def tokens(text: str) -> int:
     return len(re.findall(r"\w+|[^\w\s]", text))
 
 
-def fixture(world: World):
+class MeasurementError(Exception):
+    """A failed fixture command or invalid compact answer."""
+
+
+class Size(TypedDict):
+    raw_bytes: int
+    compact_bytes: int
+    compact_tokens: int
+
+
+def checked(world: World, command: str, *args: str) -> str:
+    result = world.run(command, *args)
+    if result.returncode:
+        raise MeasurementError(f"{command} exited {result.returncode}: {result.stderr.strip()}")
+    return result.stdout
+
+
+def answer(world: World, command: str, *args: str) -> str:
+    text = checked(world, command, *args, "--json")
+    rows = text.splitlines() if command == "list" else [text]
+    if not rows:
+        raise MeasurementError(f"{command} returned no rows")
+    for row in rows:
+        try:
+            value: object = json.loads(row)
+        except ValueError as error:
+            raise MeasurementError(f"{command} returned invalid JSON: {error}") from None
+        if not isinstance(value, dict):
+            raise MeasurementError(f"{command} expected a JSON object")
+        if command == "ready":
+            items = value.get("items")
+            if isinstance(items, list) and items and all(isinstance(item, dict) and item.get("id") for item in items):
+                continue
+        else:
+            field = value.get("additional_context" if command == "prime" else "id")
+            if isinstance(field, str) and field.strip():
+                continue
+        raise MeasurementError(f"{command} returned an empty or incomplete answer")
+    return text
+
+
+def fixture(world: World) -> tuple[str, list[str]]:
     """A fixed ledger: an epic, twelve issues with bodies and labels, needs, claims, a draft.
 
     Returns the item to show and the items a reader opens to understand it (itself, its epic, its dependents).
@@ -50,8 +91,10 @@ def fixture(world: World):
         if n >= 6:
             related.append(item)
     world.create("--title", "A draft idea", "--body", "Not approved yet.", "--draft")
-    world.run("start", first)
-    world.run("comment", first, "--body", "Started; the first parser pass is done.")
+    if not first:
+        raise MeasurementError("fixture created no issues")
+    checked(world, "start", first)
+    checked(world, "comment", first, "--body", "Started; the first parser pass is done.")
     return first, [first, *related]
 
 
@@ -61,15 +104,15 @@ def raw_bytes(world: World, only: list[str] | None = None) -> int:
     return sum(path.stat().st_size for path in files if only is None or path.parent.name in only)
 
 
-def measure() -> dict[str, Any]:
+def measure() -> dict[str, Size]:
     world = World(schema="8")  # the steady state: a flat ledger's prime carries a one-off migration notice
     try:
         shown, related = fixture(world)
         answers = {
-            "ready": (world.run("ready", "--json").stdout, raw_bytes(world)),
-            "list": (world.run("list", "--json").stdout, raw_bytes(world)),
-            "prime": (world.run("prime", "--json").stdout, raw_bytes(world)),
-            "show": (world.run("show", shown, "--json").stdout, raw_bytes(world, related)),
+            "ready": (answer(world, "ready"), raw_bytes(world)),
+            "list": (answer(world, "list"), raw_bytes(world)),
+            "prime": (answer(world, "prime"), raw_bytes(world)),
+            "show": (answer(world, "show", shown), raw_bytes(world, related)),
         }
     finally:
         world.close()
@@ -83,7 +126,11 @@ def main() -> int:
     parser.add_argument("--record", action="store_true", help="write the measured sizes to the sizes file")
     parser.add_argument("--sizes", default=str(DEFAULT_SIZES), help="the sizes file (default docs/specs/read-sizes.json)")
     arguments = parser.parse_args()
-    measured = measure()
+    try:
+        measured = measure()
+    except MeasurementError as error:
+        print(f"cannot measure reads: {error}", file=sys.stderr)
+        return 1
     print(f"{'command':8} {'raw bytes':>10} {'compact bytes':>14} {'tokens':>7} {'saved':>6}")
     for name in COMMANDS:
         m = measured[name]
