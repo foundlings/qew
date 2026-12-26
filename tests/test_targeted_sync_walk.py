@@ -62,13 +62,17 @@ class TargetedSyncWalk(unittest.TestCase):
         w = self.world
         old = w.create("--title", "old")
         new = w.create("--title", "new")
-        dependent = w.create("--title", "dependent", "--needs", old)
-        self.sync()
+        epic = w.create("--kind", "epic", "--title", "parent")
+        dependent = w.create("--title", "dependent", "--needs", old, "--parent", epic)
+        self.start_synced(epic, dependent)
         self.assertEqual(len(self.forge.links), 1)
         self.assertEqual(w.run("set", dependent, "--needs", new).returncode, 0)
         self.sync(dependent)
         by_title = {issue.title: number for number, issue in self.forge.issues.items()}
         self.assertEqual(self.forge.links, [(by_title["dependent"], by_title["new"])])
+        scoped = (self.forge.links.copy(), self.forge.columns.copy())
+        self.sync()
+        self.assertEqual((self.forge.links, self.forge.columns), scoped)
 
     def test_completing_a_need_moves_its_dependent_to_ready(self) -> None:
         """sync --item NEED puts NEED in Done and its dependent in Ready, not only NEED."""

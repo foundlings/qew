@@ -60,6 +60,9 @@ class PlanDryRunWalk(unittest.TestCase):
             {"kind": "epic", "title": "Generated", "ref": "auto"},
             {"title": "Discovery", "ref": "discovery", "discovered_from": "@source"},
             {"title": "Source", "ref": "source", "id": "1"},
+            {"title": "First task", "kind": "task", "ref": "first"},
+            {"title": "Explicit task", "kind": "task", "id": "000000001"},
+            {"title": "Last task", "kind": "task", "ref": "last"},
         )
         before = snapshot(w)
         dry = w.run("create", "--from-file", "-", "--dry-run", stdin=text)
@@ -69,6 +72,8 @@ class PlanDryRunWalk(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         created = json.loads(result.stdout)["created"]
         self.assertEqual((created["auto"], created["discovery"]), ("B", "2"))
+        self.assertEqual(len(set(created.values())), 7)
+        self.assertLess(created["first"], created["last"])
         self.assertIn("discovered-from: 1", w.run("show", "2").stdout)
         self.assertIn("Discovery", w.run("ready").stdout)
 

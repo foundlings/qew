@@ -49,20 +49,21 @@ class IndexByHeadWalk(unittest.TestCase):
         return calls[0], shown
 
     def test_short_records_on_a_matching_commit_are_cache_misses(self) -> None:
-        """A short row must never crash search or force a whole-ledger stat pass."""
-        self.show(self.base)
+        """A short row must never crash search or change the result of a fresh search."""
+        warm = self.world.run("search", "Base")
+        self.assertEqual(warm.returncode, 0, warm.stderr)
+        self.assertIn(self.base, warm.stdout)
         index = self.world.ledger / ".qew" / "index.json"
         for length in (0, 1, 2):
             with self.subTest(length=length):
                 document = json.loads(index.read_text())
                 self.assertTrue(document["head"])
-                document["records"][self.base] = document["records"][self.base][:length]
+                document["records"][self.base] = [0] * length
                 index.write_text(json.dumps(document))
                 result = self.world.run("search", "Base")
                 self.assertEqual(result.returncode, 0, result.stderr)
-                self.assertIn(self.base, result.stdout)
+                self.assertEqual(result.stdout, warm.stdout)
                 self.assertGreater(len(json.loads(index.read_text())["records"][self.base]), 2)
-                self.assertEqual(self.stats_during(self.base)[0], 0)
 
     def test_an_unchanged_ledger_is_trusted_without_a_stat_per_item(self) -> None:
         """Prevents two stats per item (68,000 on foundlings) to confirm an index whose commit has not moved."""

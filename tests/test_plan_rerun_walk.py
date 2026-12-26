@@ -86,6 +86,10 @@ class PlanRerunWalk(unittest.TestCase):
                     else:
                         path.write_text("{" if damage == "truncated" else "[]")
                     before = snapshot(w)
+                    dry = w.run("create", *args, "--dry-run")
+                    self.assertEqual(dry.returncode, 1, dry.stdout + dry.stderr)
+                    self.assertIn(path.name, dry.stderr)
+                    self.assertEqual(snapshot(w), before)
                     retry = w.run("create", *args)
                     self.assertEqual(retry.returncode, 1, retry.stdout + retry.stderr)
                     self.assertIn(path.name, retry.stderr)
