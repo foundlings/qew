@@ -355,7 +355,7 @@ def _ledger_from_environment(start: Path | None) -> Path | None:
     return None
 
 
-ACCEPTANCE_SCHEMA = 10  # explicit pilot only. Init and default migration stay at CURRENT_SCHEMA.
+ACCEPTANCE_SCHEMA = 10  # `qew init` starts a new ledger here (advisory); an existing ledger moves only by an explicit `migrate-layout --to 10 --acceptance`, so default migration stays at CURRENT_SCHEMA.
 type Acceptance = Literal["advisory", "required"]
 SCHEMA_VERSIONS = (1, 2, 3, 4, 5, 6, 7, 8, 9, ACCEPTANCE_SCHEMA)
 WORKABLE_SCHEMA = 4  # a schema 4 ledger works unchanged: 5 only adds the optional `fields` header key, which waits for the migration
