@@ -129,7 +129,7 @@ class MigrateLayoutWalk(unittest.TestCase):
             code.mkdir()
             git(code, "init", "-q", "-b", "main")
             self.assertEqual(init(code, "--ledger", "../ledger").returncode, 0)
-            self.assertIn(LATEST, (Path(root) / "ledger" / "qew-ledger.toml").read_text())
+            self.assertIn("schema_version = 10", (Path(root) / "ledger" / "qew-ledger.toml").read_text())
 
 
 if __name__ == "__main__":

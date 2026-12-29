@@ -86,7 +86,7 @@ class UntrackedCacheWalk(unittest.TestCase):
         subprocess.run(["git", "-C", str(ledger), "init", "-q", "-b", "main"], check=True)
         result = init(fresh, "--ledger", "../fresh-ledger")
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertIn("schema_version = 9", (ledger / "qew-ledger.toml").read_text())
+        self.assertIn("schema_version = 10", (ledger / "qew-ledger.toml").read_text())
         value = subprocess.run(["git", "-C", str(ledger), "config", "--local", "--get", "core.untrackedCache"], capture_output=True, text=True)
         self.assertEqual(value.stdout.strip(), "true")
 
