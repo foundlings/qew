@@ -601,7 +601,10 @@ def check_pull_request(
     loaded = load(config, number, target, build, owned=not listing, on_behalf_of=on_behalf_of)
     with forge_errors(loaded.record.target):
         first = loaded.forge.read_pull_request(number)
-    refuse_finished(number, first, "have its checklist edited")
+    if first.state == "merged" and not pr_unticked.gates(loaded.snapshot.ledger):
+        pass  # schema 9: the boxes are a display of work steps, so a merge that came first still lets them be ticked
+    else:
+        refuse_finished(number, first, "have its checklist edited")
     items = pr_checklist.boxes(first.body)
     if listing:
         return "\n".join(_describe(b) for b in items) or f"pr #{number} has no checklist"
