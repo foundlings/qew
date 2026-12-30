@@ -123,7 +123,7 @@ def sync_command(config: Config, wanted: str | None, item: None | str | Sequence
     named = list(items)
     # Contradictions and unsafe actor names are reported by `qew check` but must never stop mirroring.
     with trace.phase("ledger check"):
-        problems = [p for p in ledger_check.check(ledger, deep=False) if not p.startswith("contradiction:") and "actor is not a single token" not in p]
+        problems = [p for p in ledger_check.check(ledger, deep=False) if not p.startswith("contradiction:") and "actor is not a single token" not in p and ledger_check.MIRROR_AHEAD not in p]
     if problems:
         raise ledger_check.refusal(problems)
     mirrors = choose(mirrors_with_boards(ledger, config), wanted)

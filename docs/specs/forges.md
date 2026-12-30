@@ -176,7 +176,7 @@ A create whose response was lost leaves an orphan; the sync keeps a local intent
 next sync of that item searches every issue for its marker before creating. In pull the mirror decides which issue of an
 item stays open: other open issues with its marker are closed (a lower-numbered one after a 10 minute grace), and an
 item with no mirror adopts its lowest-numbered marker issue. GitLab and Forgejo search by marker on the server, so their
-lookup was never limited to the newest issues.
+lookup was never limited to the newest issues. A pull never imports an issue whose body carries `<!-- qew-duplicate -->` (a retired twin, open or closed) as an item.
 
 ## Forge login
 The forge assignee is a person, not the agent that acts for them. `[forge] login = "887"` in `.qew/config.toml` is the login every claim assigns the mirrored

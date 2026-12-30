@@ -480,6 +480,9 @@ def _check_claim_refs(snapshot: Snapshot, problems: list[str]) -> None:
                     problems.append(f"events/{item_id}/{event.id}: {event.type} names no `claimed` event of this item")
 
 
+MIRROR_AHEAD = "is newer than the item's newest event"  # `qew sync` resets such a marker, so a sync is not refused for it
+
+
 def _check_mirror_progress(snapshot: Snapshot, problems: list[str]) -> None:
     """A mirror cannot have synced an event the item does not have: that would hide pending work."""
     for item_id in snapshot.items:
@@ -487,7 +490,7 @@ def _check_mirror_progress(snapshot: Snapshot, problems: list[str]) -> None:
         for mirror in snapshot.ledger.load_mirrors(item_id):
             claimed: object = mirror.get("synced_event", "")  # read from disk: not trusted to be text
             if isinstance(claimed, str) and claimed > newest:
-                problems.append(f"mirrors/{item_id}/{mirror['_target']}.json: synced_event {claimed} is newer than the item's newest event")
+                problems.append(f"mirrors/{item_id}/{mirror['_target']}.json: synced_event {claimed} {MIRROR_AHEAD}; `qew sync` heals it")
 
 
 def _check_mirrors(ledger: Ledger, items: dict[str, Item], problems: list[str]) -> None:

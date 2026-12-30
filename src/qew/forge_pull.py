@@ -123,6 +123,8 @@ def pull_target(ledger: Ledger, target: Target, full: bool = False, clock: Calla
             if issue.number in mirrored:
                 continue
             marker = _MARKER.search(issue.body)
+            if marker is None and DUPLICATE_MARKER in issue.body:
+                continue  # qew's own retired twin of an item: never an item of its own
             if marker is None:
                 _import_issue(ledger, snapshot, target, report, issue)
             elif aliases.canonical(marker.group(1)) in snapshot.items:  # an old marker names the item it was renamed to
