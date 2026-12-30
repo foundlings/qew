@@ -119,7 +119,7 @@ def _item_ids(relative_paths: list[str], sharded: bool = False) -> list[str]:
     return sorted(ids)
 
 
-commit_note = ""  # a command that must keep its reason with the ledger commit sets it before its session commits
+commit_note: str = ""  # a command that must keep its reason with the ledger commit sets it before its session commits
 
 
 def message(verb: str, relative_paths: list[str], sharded: bool = False) -> str:
