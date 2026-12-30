@@ -70,6 +70,7 @@ Mirrors
   qew repair-closes restore items a pull wrongly closed as not planned (the forge's first close decides)
   qew repair-evidence rebuild the missing evidence header of completed items from their events
   qew repair-landings list and land again merged pull requests whose closes items are still open
+  qew repair-mirrors list, then remove with a reason, the mirrors and baselines that belong to no item
   qew unlock      remove a stale repository lock a crashed git left, with a human's quoted approval
   qew gc          collect the ledger's jj operation log now, holding the write lock a bounded time
 Setup

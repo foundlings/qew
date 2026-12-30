@@ -354,10 +354,15 @@ def _strays(ledger: Ledger, directory: Path, items: dict[str, Item], aliases: le
             and not _being_written(ledger, child)]
 
 
+def stray_mirror_ids(ledger: Ledger, items: dict[str, Item]) -> list[str]:
+    """The mirror directories whose item is missing (`qew repair-mirrors` lists and removes them)."""
+    return _strays(ledger, ledger.mirrors_dir, items, ledger.aliases())
+
+
 def _stray_mirror_notes(ledger: Ledger, items: dict[str, Item]) -> list[str]:
     """A mirror is a view of an item, so one whose item is missing is reported and nothing else stops (a sync that committed the
     mirror while the item never reached the ledger once made every read refuse). Remove the mirror and baseline directories."""
-    return [f"{ledger.mirrors_dir.name}/{name}: {ledger_invariants.ORPHAN}; not a failure, remove its mirrors and baselines directories"
+    return [f"{ledger.mirrors_dir.name}/{name}: {ledger_invariants.ORPHAN}; not a failure, remove them with `qew repair-mirrors --remove --reason TEXT`"
             for name in _strays(ledger, ledger.mirrors_dir, items, ledger.aliases())]
 
 

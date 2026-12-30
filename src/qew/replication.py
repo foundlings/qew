@@ -101,6 +101,8 @@ def verb_for(arguments: argparse.Namespace) -> str | None:
         return "correct-author"
     if command in ("migrate-ids", "migrate-layout", "repair-evidence") and not arguments.dry_run:
         return command
+    if command == "repair-mirrors" and arguments.remove:
+        return command
     return None
 
 
@@ -117,14 +119,19 @@ def _item_ids(relative_paths: list[str], sharded: bool = False) -> list[str]:
     return sorted(ids)
 
 
+commit_note = ""  # a command that must keep its reason with the ledger commit sets it before its session commits
+
+
 def message(verb: str, relative_paths: list[str], sharded: bool = False) -> str:
     ids = [] if verb in ("migrate-ids", "migrate-layout") else _item_ids(relative_paths, sharded)  # a rename touches the old and the new id
     who = ledger_store.actor()
     if len(ids) == 1:
-        return f"qew: {verb} {ids[0]} by {who}"
-    if ids:
-        return f"qew: {verb} {len(ids)} items by {who}"
-    return f"qew: {verb} by {who}"
+        first = f"qew: {verb} {ids[0]} by {who}"
+    elif ids:
+        first = f"qew: {verb} {len(ids)} items by {who}"
+    else:
+        first = f"qew: {verb} by {who}"
+    return f"{first}\n\n{commit_note}" if commit_note else first
 
 
 def _who() -> str:
