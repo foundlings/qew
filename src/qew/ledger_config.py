@@ -401,6 +401,14 @@ def acceptance(ledger: Path) -> Acceptance | None:
     return _policy(_declaration(ledger))
 
 
+def acceptance_advice(ledger: Path) -> bool:
+    """False when the owner declared `acceptance_advice = "off"` in qew-ledger.toml: no nudge to adopt acceptance agreements."""
+    value = _declaration(ledger).get("acceptance_advice", "on")
+    if value not in ("on", "off"):
+        raise QewError(f'{ledger / LEDGER_FILE}: acceptance_advice must be "on" or "off"', 2)
+    return value == "on"
+
+
 def ledger_schema(ledger: Path) -> int:
     """The ledger's declared schema_version (1 when the file or the key is missing)."""
     version = _declaration(ledger).get("schema_version", 1)

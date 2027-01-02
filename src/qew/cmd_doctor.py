@@ -2,7 +2,7 @@
 
 import argparse
 
-from qew import forge_calls, fsmonitor, ledger_config, ledger_layout
+from qew import acceptance_advice, forge_calls, fsmonitor, ledger_config, ledger_layout, ledger_store
 from qew.errors import QewError
 
 
@@ -59,4 +59,7 @@ def run(arguments: argparse.Namespace) -> bool:
     layout = ledger_layout.notice(ledger_config.ledger_schema(config.ledger_path))
     if layout:
         print(f"layout: {layout}")
+    advice = acceptance_advice.notice(ledger_store.ledger_for(config).snapshot())
+    if advice:
+        print(f"acceptance: {advice}")
     return True

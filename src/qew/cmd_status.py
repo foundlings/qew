@@ -6,7 +6,7 @@ import time
 from collections.abc import Sequence
 from datetime import UTC, datetime
 
-from qew import claim_reconcile, instants, uploads, ledger_config, ledger_conflicts, ledger_layout, pull_cursor, syncworker
+from qew import acceptance_advice, claim_reconcile, instants, uploads, ledger_config, ledger_conflicts, ledger_layout, pull_cursor, syncworker
 from qew.pacing import PaceState
 from qew.cmd_sync import mirrors_with_boards, pending_by_target
 from qew.jsontypes import JsonObject
@@ -111,6 +111,8 @@ def collect(config: Config) -> JsonObject:
         "conflicts": len(ledger_conflicts.collect(config, snapshot, watched)),
         "sync": {"retry_after": max(0, int(syncworker.retry_at(config) - time.time()))},
         "layout": {"schema": ledger.schema, "current": ledger_config.CURRENT_SCHEMA, "notice": ledger_layout.notice(ledger.schema) or None},
+        "acceptance": {"unplanned": len(acceptance_advice.unplanned(snapshot)) if ledger.schema >= ledger_config.ACCEPTANCE_SCHEMA else 0,
+                       "notice": acceptance_advice.notice(snapshot) or None},
     }
 
 
@@ -153,6 +155,8 @@ def render(data: JsonObject) -> str:
         lines.append(f"sync retry_after={data['sync']['retry_after']}")
     if data["layout"]["notice"]:
         lines.append(f"layout: {data['layout']['notice']}")
+    if data["acceptance"]["notice"]:
+        lines.append(f"acceptance: {data['acceptance']['notice']}")
     for claim in data["claims"]["provisional"]:
         lines.append(f"claim {claim['item']} provisional owner={claim['owner']} (offline; `qew push` settles it)")
     for claim in data["claims"]["lost"]:

@@ -8,7 +8,7 @@ read. The text must fit its byte bound or building it fails loudly.
 from dataclasses import dataclass
 import json
 
-from qew import plan_claim, ledger_graph, ledger_layout, untrusted_text
+from qew import acceptance_advice, plan_claim, ledger_graph, ledger_layout, untrusted_text
 from qew.errors import QewError
 from qew.ledger_event import State
 from qew.ledger_config import ACCEPTANCE_SCHEMA
@@ -78,6 +78,9 @@ def build(snapshot: Snapshot, profile: Profile, conflicts: int = 0) -> str:
     layout = ledger_layout.notice(snapshot.ledger.schema)
     if layout:
         lines.insert(1, f"Notice: {layout}")
+    advice = acceptance_advice.notice(snapshot)
+    if advice:
+        lines.insert(1, f"Notice: {advice}")
     lines += [f"- {line}" for line in CONVENTIONS]
     if snapshot.ledger.schema >= ACCEPTANCE_SCHEMA:
         lines[-1] = ("- Resume with qew show ID. For deliveries use qew start ID --reviewed REV. "
