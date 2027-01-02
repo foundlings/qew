@@ -40,7 +40,7 @@ class LayoutNoticeWalk(unittest.TestCase):
         self.addCleanup(world.close)
         world.create("--title", "something")
         for command in (("prime",), ("status",), ("doctor",)):
-            self.assertNotIn("migrate-layout", world.run(*command).stdout, command)
+            self.assertNotIn("not sharded", world.run(*command).stdout, command)  # the acceptance notice also names migrate-layout
         self.assertIsNone(json.loads(world.run("status", "--json").stdout)["layout"]["notice"])
 
     def test_the_session_start_hook_text_stays_inside_its_bound_with_the_notice(self) -> None:
