@@ -138,6 +138,7 @@ unfiled. Review and create both refuse single-item flags alongside `--from-file`
 
 `qew init` starts a new ledger on schema 10 with `acceptance = "advisory"`. To move an existing ledger, upgrade every writer first. Run `qew migrate-layout --to 10 --acceptance advisory` for warnings or
 choose `required` to reject incomplete new work. Ordinary migration stays on schema 9.
+Until a ledger adopts it, `qew prime` (so the session-start hook), `qew status` and `qew doctor` advise the migration on a schema 8 or 9 ledger and, on schema 10, count the open items that have no agreement (`qew plan review ID` shows what to agree). `acceptance_advice = "off"` in `qew-ledger.toml` is the owner's opt-out and silences both.
 On schema 10, file the same proposal with `qew create`. `qew plan review ITEM` shows the stored revision.
 To change a delivery, release it first. Then use `qew plan amend ITEM --from-revision REV --reason TEXT`
 with replacement terms. List each competing revision separately. For a legacy item omit the revision.
