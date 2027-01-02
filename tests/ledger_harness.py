@@ -62,7 +62,7 @@ class World:
     """A git code repo on `main` with `.qew/config.toml` naming a sibling ledger."""
 
     def __init__(self, mirrors: str = "", ledger_vcs: str | None = None, remote: bool = False,
-                 replication: str = "", schema: str = "") -> None:
+                 replication: str = "", schema: str = "", advice: bool = False) -> None:
         self._temporary = tempfile.TemporaryDirectory()
         self._owner = True
         base = Path(self._temporary.name)
@@ -83,7 +83,9 @@ class World:
             '[ledger]\npath = "../ledger"\nprefix = "TST"\n' + mirrors + replication, encoding="utf-8"
         )
         (self.ledger / "qew-ledger.toml").write_text(
-            f'name = "test"\nprefix = "TST"\nschema_version = {schema or os.environ.get("QEW_TEST_SCHEMA", "7")}\n', encoding="utf-8"
+            f'name = "test"\nprefix = "TST"\nschema_version = {schema or os.environ.get("QEW_TEST_SCHEMA", "7")}\n'
+            + ("" if advice else 'acceptance_advice = "off"\n'),  # a walk that does not test the advice must not see it in every output
+            encoding="utf-8"
         )
         if ledger_vcs:
             self._init_ledger(ledger_vcs, remote)

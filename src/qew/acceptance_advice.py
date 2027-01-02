@@ -10,7 +10,6 @@ from qew.ledger_layout import SHARDED_SCHEMA
 from qew.ledger_store import Snapshot
 
 SINCE = "7.3.0"  # the first qew that reads a schema 10 ledger
-SHOWN = 3
 
 
 def unplanned(snapshot: Snapshot) -> list[str]:
@@ -38,6 +37,5 @@ def notice(snapshot: Snapshot) -> str:
     if not missing:
         return ""
     many = len(missing) != 1
-    shown = " ".join(missing[:SHOWN]) + (f" +{len(missing) - SHOWN}" if len(missing) > SHOWN else "")
     return (f"{len(missing)} open item{'s' if many else ''} {'have' if many else 'has'} no acceptance agreement: "
-            f"run `qew plan review ID` ({shown}); opt out with acceptance_advice = \"off\" in qew-ledger.toml.")
+            f"run `qew plan review ID` before starting one; opt out with acceptance_advice = \"off\" in qew-ledger.toml.")

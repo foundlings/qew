@@ -16,7 +16,7 @@ READERS = (("prime",), ("status",), ("doctor",))
 
 class AcceptanceAdviceWalk(unittest.TestCase):
     def world(self, schema: str, extra: str = "") -> World:
-        world = World(schema=schema)
+        world = World(schema=schema, advice=True)
         self.addCleanup(world.close)
         if extra:
             with (world.ledger / "qew-ledger.toml").open("a", encoding="utf-8") as declaration:
